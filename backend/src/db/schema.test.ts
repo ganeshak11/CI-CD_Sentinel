@@ -25,6 +25,7 @@ describe('Neo4j Schema Validation', () => {
       // Some V1 constraints to be safe
       expect(constraints).toContain('service_id');
       expect(constraints).toContain('deployment_id');
+      expect(constraints).toContain('deployment_run_service');
     } finally {
       await session.close();
     }

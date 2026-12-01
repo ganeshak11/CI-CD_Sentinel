@@ -300,8 +300,13 @@ export async function deleteService(id: string): Promise<boolean> {
 /**
  * Create or update a :Deployment node and link it to its :Service.
  *
- * MERGE is on workflowRunId — this is the idempotency key.
- * Calling this twice with the same workflowRunId is safe (no duplicates).
+ * MERGE is on (workflowRunId, serviceId) — this is the idempotency key.
+ * Calling this twice with the same run + service is safe (no duplicates).
+ *
+ * The key must include serviceId: in a monorepo one workflow run can deploy
+ * several services, and each needs its own Deployment node. Merging on
+ * workflowRunId alone collapsed them into a single node owned by whichever
+ * service was processed first.
  *
  * Relationship: (:Deployment)-[:DEPLOYED_TO]->(:Service)
  */
@@ -310,7 +315,7 @@ export async function createDeployment(input: CreateDeploymentInput): Promise<De
 
   const query = `
     MATCH (s:Service { id: $serviceId })
-    MERGE (d:Deployment { workflowRunId: $workflowRunId })
+    MERGE (d:Deployment { workflowRunId: $workflowRunId, serviceId: $serviceId })
     ON CREATE SET
       d.id            = $id,
       d.workflowName  = $workflowName,
@@ -320,8 +325,7 @@ export async function createDeployment(input: CreateDeploymentInput): Promise<De
       d.triggeredBy   = $triggeredBy,
       d.startedAt     = $startedAt,
       d.completedAt   = $completedAt,
-      d.duration      = $duration,
-      d.serviceId     = $serviceId
+      d.duration      = $duration
     ON MATCH SET
       d.status        = $status,
       d.conclusion    = $conclusion,
@@ -418,6 +422,8 @@ export async function getDeployments(
  * Create or retrieve a :Commit node and link it to its :Deployment.
  *
  * MERGE is on sha — the git commit hash is the natural unique key.
+ * Links the commit to EVERY deployment of the run (one per matched service
+ * in a monorepo).
  *
  * Relationship: (:Deployment)-[:BASED_ON]->(:Commit)
  */

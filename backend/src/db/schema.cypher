@@ -13,6 +13,12 @@ CREATE CONSTRAINT service_name IF NOT EXISTS FOR (s:Service) REQUIRE s.name IS U
 // deployment node per matched service.
 CREATE CONSTRAINT deployment_id IF NOT EXISTS FOR (d:Deployment) REQUIRE d.id IS UNIQUE;
 
+// (Deployment.workflowRunId, Deployment.serviceId) — idempotency key used by
+// graphService.createDeployment(). One workflow run can deploy several
+// services in a monorepo, so the run id alone is not unique. This also stops
+// concurrent webhook deliveries for the same run from creating duplicates.
+CREATE CONSTRAINT deployment_run_service IF NOT EXISTS FOR (d:Deployment) REQUIRE (d.workflowRunId, d.serviceId) IS UNIQUE;
+
 // Commit.sha — git commit hash is the natural unique key. MERGE on sha
 // guarantees idempotency when the same commit appears in multiple webhooks.
 CREATE CONSTRAINT commit_sha IF NOT EXISTS FOR (c:Commit) REQUIRE c.sha IS UNIQUE;
@@ -28,6 +34,10 @@ CREATE CONSTRAINT file_path IF NOT EXISTS FOR (f:File) REQUIRE f.path IS UNIQUE;
 
 // Filter deployments by status (in_progress / completed) on the deployments list page.
 CREATE INDEX deployment_status IF NOT EXISTS FOR (d:Deployment) ON (d.status);
+
+// Look up all deployments of a workflow run (createCommit links the commit
+// to every service deployed by the run).
+CREATE INDEX deployment_workflow_run_id IF NOT EXISTS FOR (d:Deployment) ON (d.workflowRunId);
 
 // Sort deployments by start time (newest first) in the dashboard table.
 CREATE INDEX deployment_started_at IF NOT EXISTS FOR (d:Deployment) ON (d.startedAt);

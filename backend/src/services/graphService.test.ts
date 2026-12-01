@@ -3,6 +3,7 @@ import {
   createService,
   findServicesByRepo,
   bulkCreateServices,
+  createDeployment,
   createHealthCheck,
   getHealthHistory,
   createErrorPattern,
@@ -125,6 +126,48 @@ describe('Graph Service', () => {
       expect(mockTxc.commit).toHaveBeenCalledTimes(1);
       expect(mockSession.close).toHaveBeenCalledTimes(1);
       expect(result.created).toBe(1);
+    });
+  });
+
+  describe('createDeployment', () => {
+    const baseInput = {
+      workflowRunId: 42,
+      workflowName: 'CI',
+      branch: 'main',
+      status: 'completed' as const,
+      conclusion: 'success' as const,
+      triggeredBy: 'tester',
+      startedAt: '2026-01-01T00:00:00.000Z',
+      completedAt: '2026-01-01T00:01:00.000Z',
+      commitSha: 'abc',
+    };
+
+    beforeEach(() => {
+      (uuidv4 as jest.Mock).mockReturnValue('mock-uuid-dep');
+      (executeQuery as jest.Mock).mockResolvedValue({
+        records: [{ get: jest.fn().mockReturnValue({ properties: { id: 'mock-uuid-dep' } }) }],
+      });
+    });
+
+    it('merges on workflowRunId AND serviceId so monorepo services get separate deployments', async () => {
+      await createDeployment({ ...baseInput, serviceId: 'svc-a' });
+      await createDeployment({ ...baseInput, serviceId: 'svc-b' });
+
+      const [queryA, paramsA] = (executeQuery as jest.Mock).mock.calls[0];
+      const [, paramsB] = (executeQuery as jest.Mock).mock.calls[1];
+
+      expect(queryA).toMatch(
+        /MERGE \(d:Deployment \{ workflowRunId: \$workflowRunId, serviceId: \$serviceId \}\)/
+      );
+      expect(paramsA.serviceId).toBe('svc-a');
+      expect(paramsB.serviceId).toBe('svc-b');
+      expect(paramsA.workflowRunId.toNumber()).toBe(42);
+    });
+
+    it('computes duration in seconds', async () => {
+      await createDeployment({ ...baseInput, serviceId: 'svc-a' });
+      const [, params] = (executeQuery as jest.Mock).mock.calls[0];
+      expect(params.duration).toBe(60);
     });
   });
 
