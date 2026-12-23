@@ -529,7 +529,8 @@ RETURN s, d
 
 ## 🐛 Known Issues / Edge Cases
 
-- [ ] **workflow_dispatch strategy not yet implemented** — Currently only `rerun` works
+- [ ] **workflow_dispatch needs workflow setup** — The workflow must declare a `rollback_sha` input (see `docs/api_reference.md`); without it the rollback is recorded as `failed`
+- [ ] **workflow_dispatch commit display** — GitHub reports the branch head as the commit of a dispatched run, so its deployment shows that commit rather than the restored one
 - [ ] **Email SMTP errors** — Verify SMTP credentials before testing
 - [ ] **Redis cache TTL** — Logs cached for 1 hour, may need to clear manually
 - [ ] **Timezone handling** — All timestamps ISO 8601 UTC
