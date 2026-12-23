@@ -316,16 +316,19 @@ describe('Graph Service', () => {
       (executeQuery as jest.Mock).mockResolvedValue(mockResult);
 
       const result = await createRollback({
+        deploymentId: 'dep-456',
         targetDeploymentId: 'dep-123',
         trigger: 'manual',
         strategy: 'rerun',
+        status: 'failed',
       });
 
       expect(executeQuery).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+        deploymentId: 'dep-456',
         targetDeploymentId: 'dep-123',
         trigger: 'manual',
         strategy: 'rerun',
-        status: 'triggered',
+        status: 'failed',
       }));
       expect(result).toEqual({ id: 'mock-uuid-rollback', targetDeploymentId: 'dep-123', trigger: 'manual' });
     });

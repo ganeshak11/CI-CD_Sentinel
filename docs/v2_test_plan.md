@@ -37,10 +37,10 @@ This document outlines the testing strategy for the Phase 1 Graph Intelligence f
 - **Expected:** It returns the middle deployment (the most recent one with `success` conclusion).
 
 ### 2.4. `createRollback`
-- Choose a healthy target deployment ID.
-- Call `createRollback({ targetDeploymentId, trigger: 'automatic', strategy: 'rerun' })`.
+- Choose a failing deployment ID and a healthy target deployment ID.
+- Call `createRollback({ deploymentId, targetDeploymentId, trigger: 'automatic', strategy: 'rerun', status: 'triggered' })`.
 - Query `MATCH (d:Deployment)-[r:TRIGGERED_ROLLBACK]->(rb:Rollback) RETURN d, r, rb`.
-- **Expected:** The relationship exists, linking the target deployment to the rollback record.
+- **Expected:** The relationship exists, linking the failing deployment to the rollback record.
 
 ### 2.5. `getDeploymentWithRCA`
 - Use the mock data created in 2.1 and 2.2.

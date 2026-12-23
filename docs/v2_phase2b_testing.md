@@ -14,8 +14,8 @@ Before running tests, ensure `.env` is configured with:
 ```env
 # Database
 NEO4J_URI=bolt://localhost:7687
-NEO4J_USER=neo4j
-NEO4J_PASSWORD=password
+NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=sentinel_password
 
 # Redis
 REDIS_URL=redis://localhost:6379
@@ -32,7 +32,7 @@ SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_SECURE=false
 SMTP_USER=your-email@gmail.com
-SMTP_PASSWORD=your-app-password
+SMTP_PASS=your-app-password
 ALERT_EMAIL=team@example.com
 ALERT_EMAIL_FROM=noreply@sentinel.local
 
@@ -57,7 +57,7 @@ SENTINEL_BASE_URL=http://localhost:3000
 **Steps:**
 1. Send workflow webhook with `conclusion: 'failure'`:
 ```bash
-curl -X POST http://localhost:3000/api/webhook \
+curl -X POST http://localhost:3001/webhooks/github \
   -H "Content-Type: application/json" \
   -d '{
     "action": "completed",
@@ -170,7 +170,7 @@ curl -X POST http://localhost:3000/api/webhook \
 **Prerequisites:**
 1. Register a service in the database:
 ```bash
-curl -X POST http://localhost:3000/api/services \
+curl -X POST http://localhost:3001/api/services \
   -H "Content-Type: application/json" \
   -d '{
     "name": "test-service",
@@ -181,22 +181,10 @@ curl -X POST http://localhost:3000/api/services \
   }'
 ```
 
-2. Create a successful deployment (to have a rollback target):
-```bash
-curl -X POST http://localhost:3000/api/deployments \
-  -H "Content-Type: application/json" \
-  -d '{
-    "workflowRunId": 111111111,
-    "workflowName": "CI/CD",
-    "branch": "main",
-    "status": "completed",
-    "conclusion": "success",
-    "triggeredBy": "testuser",
-    "startedAt": "2026-08-15T09:00:00Z",
-    "completedAt": "2026-08-15T09:05:00Z",
-    "serviceId": "{service_id_from_step_1}",
-    "commitSha": "abc123def456"
-  }'
+2. Create two successful deployments on the same workflow and branch: an older one (the rollback target) and a newer one (the failing one). There is no `POST /api/deployments`; send each as a `workflow_run` webhook, as in Test 1.1. The fields that matter are:
+```
+older run: conclusion=success, name=CI/CD, head_branch=main, created_at=2026-08-15T09:00:00Z
+newer run: conclusion=success, name=CI/CD, head_branch=main, created_at=2026-08-15T10:00:00Z
 ```
 
 **Test Steps:**
@@ -207,7 +195,7 @@ curl -X POST http://localhost:3000/api/deployments \
 5. After third unhealthy check → Verify Rollback is triggered
 
 **Expected Result After 3rd Check:**
-   - ✅ Console shows: `[healthWorker] Service {id} has 3 consecutive unhealthy checks. Triggering auto-rollback...`
+   - ✅ Console shows: `[healthWorker] Service {id} has 3 consecutive unhealthy checks. Evaluating auto-rollback...`
    - ✅ Rollback node created in Neo4j with:
      - `status: 'triggered'`
      - `trigger: 'automatic'`
@@ -253,6 +241,21 @@ RETURN r
 
 ---
 
+### Test 2.4: Auto-Rollback Does Not Repeat
+**Objective:** Verify a service that stays unhealthy is not rolled back every minute
+
+**Steps:**
+1. After Test 2.1, keep the health endpoint failing for several more minutes
+
+**Expected Result:**
+   - ✅ Console shows: `already has rollback {id} (triggered). Skipping auto-rollback.`
+   - ✅ Still only one Rollback node for that deployment
+   - ✅ A `failed` attempt is retried, but no sooner than 15 minutes later
+
+**Pass/Fail:** ☐ PASS ☐ FAIL
+
+---
+
 ### Test 2.3: Rollback GitHub API Call
 **Objective:** Verify GitHub API is called with correct parameters
 
@@ -265,7 +268,7 @@ RETURN r
    - ✅ POST request made to: `https://api.github.com/repos/{owner}/{repo}/actions/runs/{run_id}/rerun`
    - ✅ Authorization header: `Bearer {GITHUB_TOKEN}`
    - ✅ HTTP 201 response indicates success
-   - ✅ Console shows: `[rollbackService] Successfully called GitHub API to re-trigger workflow`
+   - ✅ Console shows: `[rollbackService] Recorded automatic rollback {id} of {service}: triggered`
 
 **Pass/Fail:** ☐ PASS ☐ FAIL
 
@@ -282,7 +285,7 @@ RETURN r
    - Deployment B (failed, newer)
 2. Call rollback preview for Deployment B:
 ```bash
-curl -X GET http://localhost:3000/api/deployments/{deployment_b_id}/rollback-preview
+curl -X GET http://localhost:3001/api/deployments/{deployment_b_id}/rollback-preview
 ```
 
 **Expected Result:**
@@ -311,7 +314,7 @@ curl -X GET http://localhost:3000/api/deployments/{deployment_b_id}/rollback-pre
 
 **Verification:**
    - ✅ HTTP 200 response
-   - ✅ targetDeployment is the most recent successful deployment
+   - ✅ targetDeployment is the most recent success before this deployment, from the same workflow and branch
    - ✅ dependentServices array populated (if DEPENDS_ON relationships exist)
    - ✅ riskLevel calculated correctly (low/medium/high)
    - ✅ reason field explains the calculation
@@ -327,16 +330,16 @@ curl -X GET http://localhost:3000/api/deployments/{deployment_b_id}/rollback-pre
 1. Create a failed deployment
 2. Call manual rollback API:
 ```bash
-curl -X POST http://localhost:3000/api/deployments/{failed_deployment_id}/rollback \
+curl -X POST http://localhost:3001/api/deployments/{failed_deployment_id}/rollback \
   -H "Content-Type: application/json"
 ```
 
 **Expected Result:**
    - ✅ HTTP 200 response with Rollback node data
-   - ✅ Console shows: `[rollbackService] Processing manual rollback request for deployment {id}`
+   - ✅ Console shows: `[rollbackService] Recorded manual rollback {id} of {service}: triggered`
    - ✅ Rollback node created with `trigger: 'manual'`
    - ✅ GitHub API called (same as auto-rollback)
-   - ✅ Slack alert sent: "🔄 Automatic Rollback Triggered"
+   - ✅ Slack alert sent: "🔄 Manual Rollback Triggered"
    - ✅ Email received (if configured)
 
 **Response Verification:**
@@ -368,8 +371,8 @@ curl -X POST http://localhost:3000/api/deployments/{failed_deployment_id}/rollba
 3. Observe error handling
 
 **Expected Result:**
-   - ✅ HTTP 400 or 500 response (depending on error type)
-   - ✅ Error message returned: `"Failed to trigger rollback"` or similar
+   - ✅ HTTP 502 response (404 if the deployment is unknown, 409 if there is no rollback target)
+   - ✅ Error message returned: `"GitHub did not accept the rollback"`, and the Slack/email alert says "Rollback Failed"
    - ✅ Rollback node still created with `status: 'failed'`
    - ✅ Console shows error: `[rollbackService] Failed to call GitHub API for rollback`
    - ✅ Neo4j shows rollback with failed status
@@ -440,7 +443,7 @@ RETURN h ORDER BY h.checkedAt DESC LIMIT 3
 **Steps:**
 1. Query after webhook:
 ```cypher
-MATCH (s:Service)-[:DEPLOYED]->(d:Deployment)
+MATCH (d:Deployment)-[:DEPLOYED_TO]->(s:Service)
 WHERE d.id = "{deployment_id}"
 RETURN s, d
 ```
@@ -511,6 +514,7 @@ RETURN s, d
 | 1.3 | Notification Failure Handling | ☐ | |
 | 2.1 | Auto-Rollback Trigger | ☐ | GitHub API called: Yes/No |
 | 2.2 | Rollback Skipped (No Healthy) | ☐ | |
+| 2.4 | Auto-Rollback Does Not Repeat | ☐ | |
 | 2.3 | Rollback GitHub API | ☐ | Response status: ___ |
 | 3.1 | Rollback Preview API | ☐ | Risk level: ___ |
 | 3.2 | Manual Rollback Trigger | ☐ | |

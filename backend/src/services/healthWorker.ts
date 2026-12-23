@@ -58,9 +58,12 @@ async function probeServiceHealth(service: ServiceWithHealth) {
       const lastThreeChecks = await getHealthHistory(service.id, 3);
       if (lastThreeChecks.length === 3 && lastThreeChecks.every((h) => h.status === 'unhealthy')) {
         console.log(
-          `[healthWorker] Service ${service.id} has 3 consecutive unhealthy checks. Triggering auto-rollback...`
+          `[healthWorker] Service ${service.id} has 3 consecutive unhealthy checks. Evaluating auto-rollback...`
         );
-        const rollbackTriggered = await rollbackService.triggerAutoRollback(service.id);
+        const rollbackTriggered = await rollbackService.triggerAutoRollback(
+          service.id,
+          lastThreeChecks[2].checkedAt // oldest of the streak (newest first)
+        );
         if (rollbackTriggered) {
           console.log(`[healthWorker] Auto-rollback triggered successfully for ${service.id}`);
         } else {

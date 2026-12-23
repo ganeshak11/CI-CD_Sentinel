@@ -615,20 +615,90 @@ export async function getLastHealthyDeployment(
 }
 
 /**
- * Create a :Rollback node and link it to the target :Deployment.
+ * Find the latest finished deployment of a service, i.e. the one that is
+ * presumed live. Cancelled and skipped runs never deployed anything.
+ */
+export async function getCurrentDeployment(
+  serviceId: string
+): Promise<Deployment | null> {
+  const query = `
+    MATCH (d:Deployment { serviceId: $serviceId, status: 'completed' })
+    WHERE d.conclusion IN ['success', 'failure', 'timed_out']
+    RETURN d
+    ORDER BY d.startedAt DESC
+    LIMIT 1
+  `;
+
+  const result = await executeQuery(query, { serviceId });
+  if (result.records.length === 0) return null;
+  return result.records[0].get('d').properties as Deployment;
+}
+
+/**
+ * Find the deployment to restore when `deploymentId` is failing: the most
+ * recent success that started BEFORE it, from the same workflow and branch.
+ *
+ * getLastHealthyDeployment() is not suitable here: a deployment whose pipeline
+ * succeeded can still be the one that is unhealthy, and it would return itself.
+ */
+export async function getRollbackTarget(
+  deploymentId: string
+): Promise<Deployment | null> {
+  const query = `
+    MATCH (failing:Deployment { id: $deploymentId })
+    MATCH (d:Deployment { serviceId: failing.serviceId, conclusion: 'success' })
+    WHERE d.startedAt < failing.startedAt
+      AND d.workflowName = failing.workflowName
+      AND d.branch = failing.branch
+    RETURN d
+    ORDER BY d.startedAt DESC
+    LIMIT 1
+  `;
+
+  const result = await executeQuery(query, { deploymentId });
+  if (result.records.length === 0) return null;
+  return result.records[0].get('d').properties as Deployment;
+}
+
+/**
+ * Find a rollback that should stop another automatic one from firing:
+ *  - any attempt for the service since `since` (cooldown), or
+ *  - a successful trigger for this same failing deployment, at any time.
+ */
+export async function getBlockingRollback(
+  serviceId: string,
+  deploymentId: string,
+  since: string
+): Promise<Rollback | null> {
+  const query = `
+    MATCH (d:Deployment { serviceId: $serviceId })-[:TRIGGERED_ROLLBACK]->(r:Rollback)
+    WHERE r.triggeredAt >= $since
+       OR (d.id = $deploymentId AND r.status = 'triggered')
+    RETURN r
+    ORDER BY r.triggeredAt DESC
+    LIMIT 1
+  `;
+
+  const result = await executeQuery(query, { serviceId, deploymentId, since });
+  if (result.records.length === 0) return null;
+  return result.records[0].get('r').properties as Rollback;
+}
+
+/**
+ * Record a rollback attempt and link it to the failing :Deployment.
  * Relationship: (:Deployment)-[:TRIGGERED_ROLLBACK]->(:Rollback)
  */
 export async function createRollback(
-  rollbackData: Omit<Rollback, 'id' | 'triggeredAt' | 'status'>
+  rollbackData: Omit<Rollback, 'id' | 'triggeredAt'>
 ): Promise<Rollback> {
   const id = uuidv4();
   const triggeredAt = new Date().toISOString();
-  const status = 'triggered';
 
   const query = `
-    MATCH (d:Deployment { id: $targetDeploymentId })
+    MATCH (d:Deployment { id: $deploymentId })
     CREATE (r:Rollback {
       id: $id,
+      deploymentId: $deploymentId,
       triggeredAt: $triggeredAt,
       trigger: $trigger,
       strategy: $strategy,
@@ -640,12 +710,13 @@ export async function createRollback(
   `;
 
   const result = await executeQuery(query, {
+    deploymentId: rollbackData.deploymentId,
     targetDeploymentId: rollbackData.targetDeploymentId,
     id,
     triggeredAt,
     trigger: rollbackData.trigger,
     strategy: rollbackData.strategy,
-    status,
+    status: rollbackData.status,
   });
 
   return result.records[0].get('r').properties as Rollback;

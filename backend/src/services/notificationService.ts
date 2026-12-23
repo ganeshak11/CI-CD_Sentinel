@@ -10,7 +10,7 @@
 
 import { IncomingWebhook } from '@slack/webhook';
 import nodemailer from 'nodemailer';
-import { Deployment, Service } from '../types/deployment.types';
+import { Deployment, Rollback, Service } from '../types/deployment.types';
 
 // ─── Slack Configuration ──────────────────────────────────────────────────────
 
@@ -23,13 +23,15 @@ if (slackWebhookUrl) {
 
 // ─── Email Configuration ──────────────────────────────────────────────────────
 
+const smtpPassword = process.env.SMTP_PASS || process.env.SMTP_PASSWORD;
+
 const emailConfig = {
   host: process.env.SMTP_HOST || 'localhost',
   port: parseInt(process.env.SMTP_PORT || '587'),
   secure: process.env.SMTP_SECURE === 'true',
-  auth: process.env.SMTP_USER && process.env.SMTP_PASSWORD ? {
+  auth: process.env.SMTP_USER && smtpPassword ? {
     user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASSWORD,
+    pass: smtpPassword,
   } : undefined,
 };
 
@@ -124,6 +126,14 @@ export async function sendDeploymentAlert(
   }
 }
 
+/** Title shared by the Slack and email rollback alerts, e.g. "🔄 Manual Rollback Triggered". */
+function rollbackTitle(rollback: Rollback): string {
+  const kind = rollback.trigger === 'manual' ? 'Manual' : 'Automatic';
+  return rollback.status === 'failed'
+    ? `❌ ${kind} Rollback Failed`
+    : `🔄 ${kind} Rollback Triggered`;
+}
+
 /**
  * Send a rollback alert to Slack.
  * Non-blocking — errors are logged but not thrown.
@@ -133,7 +143,7 @@ export async function sendDeploymentAlert(
  * @param targetDeployment The deployment being rolled back to
  */
 export async function sendRollbackAlert(
-  rollback: any,
+  rollback: Rollback,
   service: Service,
   targetDeployment: Deployment
 ): Promise<void> {
@@ -144,13 +154,13 @@ export async function sendRollbackAlert(
 
   try {
     const message = {
-      text: `🔄 Automatic Rollback Triggered`,
+      text: `${rollbackTitle(rollback)}: ${service.name}`,
       blocks: [
         {
           type: 'header',
           text: {
             type: 'plain_text',
-            text: '🔄 Automatic Rollback Triggered',
+            text: rollbackTitle(rollback),
             emoji: true,
           },
         },
@@ -167,11 +177,11 @@ export async function sendRollbackAlert(
             },
             {
               type: 'mrkdwn',
-              text: `*Trigger:*\n${rollback.trigger || 'automatic'}`,
+              text: `*Trigger:*\n${rollback.trigger}`,
             },
             {
               type: 'mrkdwn',
-              text: `*Status:*\n${rollback.status || 'pending'}`,
+              text: `*Status:*\n${rollback.status}`,
             },
           ],
         },
@@ -179,7 +189,7 @@ export async function sendRollbackAlert(
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: `*Rolling back to:* Deployment ${targetDeployment.id.substring(0, 8)}\n*Branch:* ${targetDeployment.branch}\n*Time:* ${rollback.triggeredAt || new Date().toISOString()}`,
+            text: `*Rollback target:* Deployment ${targetDeployment.id.substring(0, 8)}\n*Branch:* ${targetDeployment.branch}\n*Time:* ${rollback.triggeredAt}`,
           },
         },
         {
@@ -250,7 +260,7 @@ export async function sendDeploymentFailureEmail(
   to: string
 ): Promise<void> {
   const runUrl = `https://github.com/${service.repoUrl}/actions/runs/${deployment.workflowRunId}`;
-  const logsUrl = `${process.env.SENTINEL_BASE_URL || 'http://localhost:3000'}/deployments/${deployment.id}/logs`;
+  const logsUrl = `${process.env.SENTINEL_BASE_URL || 'http://localhost:3000'}/deployments/${deployment.id}`;
   const rollbackUrl = `${process.env.SENTINEL_BASE_URL || 'http://localhost:3000'}/deployments/${deployment.id}`;
 
   const htmlBody = `
@@ -328,19 +338,23 @@ export async function sendDeploymentFailureEmail(
 }
 
 /**
- * Send a rollback confirmation email.
+ * Send a rollback email reporting whether GitHub accepted it.
  * Convenience wrapper around sendEmailAlert.
  *
+ * @param rollback The recorded rollback attempt
  * @param service The service that was rolled back
  * @param targetDeployment The deployment being rolled back to
  * @param to Recipient email (from ALERT_EMAIL env var)
  */
 export async function sendRollbackEmail(
+  rollback: Rollback,
   service: Service,
   targetDeployment: Deployment,
   to: string
 ): Promise<void> {
   const statusUrl = `${process.env.SENTINEL_BASE_URL || 'http://localhost:3000'}/deployments/${targetDeployment.id}`;
+
+  const color = rollback.status === 'failed' ? '#dc3545' : '#28a745';
 
   const htmlBody = `
     <!DOCTYPE html>
@@ -349,17 +363,17 @@ export async function sendRollbackEmail(
         <style>
           body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
           .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-          .header { background: #28a745; color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; }
-          .summary { background: #f8f9fa; padding: 15px; border-left: 4px solid #28a745; margin-bottom: 20px; }
+          .header { background: ${color}; color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; }
+          .summary { background: #f8f9fa; padding: 15px; border-left: 4px solid ${color}; margin-bottom: 20px; }
           .actions { margin: 20px 0; }
-          .btn { display: inline-block; padding: 10px 20px; margin-right: 10px; border-radius: 4px; text-decoration: none; color: white; background: #28a745; }
+          .btn { display: inline-block; padding: 10px 20px; margin-right: 10px; border-radius: 4px; text-decoration: none; color: white; background: ${color}; }
           .footer { font-size: 12px; color: #999; margin-top: 30px; text-align: center; }
         </style>
       </head>
       <body>
         <div class="container">
           <div class="header">
-            <h1 style="margin: 0; font-size: 24px;">🔄 Automatic Rollback Completed</h1>
+            <h1 style="margin: 0; font-size: 24px;">${rollbackTitle(rollback)}</h1>
           </div>
           
           <div class="summary">
@@ -382,8 +396,8 @@ export async function sendRollbackEmail(
                 <td style="padding: 8px;">${targetDeployment.id.substring(0, 12)}...</td>
               </tr>
               <tr>
-                <td style="padding: 8px; font-weight: bold;">Completed at:</td>
-                <td style="padding: 8px;">${new Date().toLocaleString()}</td>
+                <td style="padding: 8px; font-weight: bold;">Requested at:</td>
+                <td style="padding: 8px;">${new Date(rollback.triggeredAt).toLocaleString()}</td>
               </tr>
             </table>
           </div>
@@ -402,7 +416,7 @@ export async function sendRollbackEmail(
   `;
 
   await sendEmailAlert(
-    `🔄 Automatic Rollback: ${service.name}`,
+    `${rollbackTitle(rollback)}: ${service.name}`,
     htmlBody,
     to
   );
