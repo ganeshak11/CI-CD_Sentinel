@@ -570,8 +570,44 @@ export async function createErrorPattern(
 }
 
 /**
+ * Replace a deployment's :ErrorPattern nodes with the given ones, atomically.
+ * Re-running a workflow reuses the same :Deployment, so appending would leave
+ * duplicates, or errors from an attempt that has since passed.
+ */
+export async function replaceErrorPatterns(
+  deploymentId: string,
+  patterns: Omit<ErrorPattern, 'id' | 'detectedAt'>[]
+): Promise<void> {
+  const detectedAt = new Date().toISOString();
+
+  const query = `
+    MATCH (d:Deployment { id: $deploymentId })
+    OPTIONAL MATCH (d)-[:CAUSED_ERROR]->(old:ErrorPattern)
+    DETACH DELETE old
+    WITH DISTINCT d
+    UNWIND $patterns AS pattern
+    CREATE (d)-[:CAUSED_ERROR]->(e:ErrorPattern)
+    SET e = pattern
+  `;
+
+  await executeQuery(query, {
+    deploymentId,
+    patterns: patterns.map((p) => ({
+      id: uuidv4(),
+      type: p.type,
+      message: p.message,
+      severity: p.severity,
+      confidence: p.confidence,
+      detectedAt,
+    })),
+  });
+}
+
+/**
  * Create a :File node and link it to the :Commit.
- * Relationship: (:Commit)-[:CHANGED_FILE]->(:File)
+ * The change type lives on the relationship: the :File node is shared by every
+ * commit that touches that path, and each may change it differently.
+ * Relationship: (:Commit)-[:CHANGED_FILE { changeType }]->(:File)
  */
 export async function createFileChange(
   commitSha: string,
@@ -581,10 +617,9 @@ export async function createFileChange(
   const query = `
     MATCH (c:Commit { sha: $commitSha })
     MERGE (f:File { path: $filePath })
-    ON CREATE SET f.changeType = $changeType
-    ON MATCH SET f.changeType = $changeType
-    MERGE (c)-[:CHANGED_FILE]->(f)
-    RETURN f
+    MERGE (c)-[r:CHANGED_FILE]->(f)
+    SET r.changeType = $changeType
+    RETURN f { .path, changeType: r.changeType } AS file
   `;
 
   const result = await executeQuery(query, {
@@ -593,7 +628,7 @@ export async function createFileChange(
     changeType,
   });
 
-  return result.records[0].get('f').properties as File;
+  return result.records[0].get('file') as File;
 }
 
 /**
@@ -615,20 +650,98 @@ export async function getLastHealthyDeployment(
 }
 
 /**
- * Create a :Rollback node and link it to the target :Deployment.
+ * Find the latest finished deployment of a service, i.e. the one that is
+ * presumed live. Cancelled and skipped runs never deployed anything.
+ */
+export async function getCurrentDeployment(
+  serviceId: string
+): Promise<Deployment | null> {
+  const query = `
+    MATCH (d:Deployment { serviceId: $serviceId, status: 'completed' })
+    WHERE d.conclusion IN ['success', 'failure', 'timed_out']
+    RETURN d
+    ORDER BY d.startedAt DESC
+    LIMIT 1
+  `;
+
+  const result = await executeQuery(query, { serviceId });
+  if (result.records.length === 0) return null;
+  return result.records[0].get('d').properties as Deployment;
+}
+
+/**
+ * Find the deployment to restore when `deploymentId` is failing: the most
+ * recent success that started BEFORE it, from the same workflow and branch,
+ * that was not itself rolled back.
+ *
+ * getLastHealthyDeployment() is not suitable here: a deployment whose pipeline
+ * succeeded can still be the one that is unhealthy, and it would return itself.
+ */
+export async function getRollbackTarget(
+  deploymentId: string
+): Promise<Deployment | null> {
+  const query = `
+    MATCH (failing:Deployment { id: $deploymentId })
+    MATCH (d:Deployment { serviceId: failing.serviceId, conclusion: 'success' })
+    WHERE d.startedAt < failing.startedAt
+      AND d.workflowName = failing.workflowName
+      AND d.branch = failing.branch
+      AND NOT EXISTS { (d)-[:TRIGGERED_ROLLBACK]->(:Rollback { status: 'triggered' }) }
+    RETURN d
+    ORDER BY d.startedAt DESC
+    LIMIT 1
+  `;
+
+  const result = await executeQuery(query, { deploymentId });
+  if (result.records.length === 0) return null;
+  return result.records[0].get('d').properties as Deployment;
+}
+
+/**
+ * Find a rollback that should stop another automatic one from firing:
+ *  - any attempt for the service since `since` (cooldown), or
+ *  - a successful trigger for this same failing deployment, at any time, or
+ *  - the failing deployment IS a rollback: workflow_dispatch starts a new run,
+ *    which shows up as a new deployment. Rolling it back again would loop.
+ */
+export async function getBlockingRollback(
+  serviceId: string,
+  deploymentId: string,
+  since: string
+): Promise<Rollback | null> {
+  const query = `
+    MATCH (failing:Deployment { id: $deploymentId })
+    MATCH (d:Deployment { serviceId: $serviceId })-[:TRIGGERED_ROLLBACK]->(r:Rollback)
+    WHERE r.triggeredAt >= $since
+       OR (r.status = 'triggered' AND d.id = failing.id)
+       OR (r.status = 'triggered' AND r.strategy = 'workflow_dispatch'
+           AND datetime(failing.startedAt) >= datetime(r.triggeredAt) - duration('PT1M')
+           AND datetime(failing.startedAt) <= datetime(r.triggeredAt) + duration('PT10M'))
+    RETURN r
+    ORDER BY r.triggeredAt DESC
+    LIMIT 1
+  `;
+
+  const result = await executeQuery(query, { serviceId, deploymentId, since });
+  if (result.records.length === 0) return null;
+  return result.records[0].get('r').properties as Rollback;
+}
+
+/**
+ * Record a rollback attempt and link it to the failing :Deployment.
  * Relationship: (:Deployment)-[:TRIGGERED_ROLLBACK]->(:Rollback)
  */
 export async function createRollback(
-  rollbackData: Omit<Rollback, 'id' | 'triggeredAt' | 'status'>
+  rollbackData: Omit<Rollback, 'id' | 'triggeredAt'>
 ): Promise<Rollback> {
   const id = uuidv4();
   const triggeredAt = new Date().toISOString();
-  const status = 'triggered';
 
   const query = `
-    MATCH (d:Deployment { id: $targetDeploymentId })
+    MATCH (d:Deployment { id: $deploymentId })
     CREATE (r:Rollback {
       id: $id,
+      deploymentId: $deploymentId,
       triggeredAt: $triggeredAt,
       trigger: $trigger,
       strategy: $strategy,
@@ -640,12 +753,13 @@ export async function createRollback(
   `;
 
   const result = await executeQuery(query, {
+    deploymentId: rollbackData.deploymentId,
     targetDeploymentId: rollbackData.targetDeploymentId,
     id,
     triggeredAt,
     trigger: rollbackData.trigger,
     strategy: rollbackData.strategy,
-    status,
+    status: rollbackData.status,
   });
 
   return result.records[0].get('r').properties as Rollback;
@@ -661,11 +775,13 @@ export async function getDeploymentWithRCA(
     MATCH (d:Deployment { id: $deploymentId })
     OPTIONAL MATCH (d)-[:CAUSED_ERROR]->(e:ErrorPattern)
     OPTIONAL MATCH (d)-[:BASED_ON]->(c:Commit)
-    OPTIONAL MATCH (c)-[:CHANGED_FILE]->(f:File)
+    OPTIONAL MATCH (c)-[change:CHANGED_FILE]->(f:File)
     RETURN d,
            collect(DISTINCT e) AS errorPatterns,
            c AS commit,
-           collect(DISTINCT f) AS changedFiles
+           collect(DISTINCT CASE WHEN f IS NULL THEN null ELSE
+             f { .path, changeType: coalesce(change.changeType, f.changeType) }
+           END) AS changedFiles
   `;
 
   const result = await executeQuery(query, { deploymentId });
@@ -679,9 +795,7 @@ export async function getDeploymentWithRCA(
     .map((node: any) => node.properties)
     .filter((props: any) => Object.keys(props).length > 0) as ErrorPattern[];
     
-  const changedFiles = row.get('changedFiles')
-    .map((node: any) => node.properties)
-    .filter((props: any) => Object.keys(props).length > 0) as File[];
+  const changedFiles = row.get('changedFiles') as File[];
 
   return {
     deployment: d,
@@ -707,4 +821,21 @@ export async function getDeploymentChain(
 
   const result = await executeQuery(query, { serviceId, limit });
   return result.records.map(row => row.get('d').properties as Deployment);
+}
+
+/**
+ * Get all services that depend on the given service.
+ * Used by rollbackService to calculate dependent services for rollback preview.
+ *
+ * @param serviceId The service ID
+ * @returns Array of dependent Service objects
+ */
+export async function getDependentServices(serviceId: string): Promise<Service[]> {
+  const query = `
+    MATCH (s:Service { id: $serviceId })<-[:DEPENDS_ON]-(dep:Service)
+    RETURN dep
+  `;
+
+  const result = await executeQuery(query, { serviceId });
+  return result.records.map((row) => row.get('dep').properties as Service);
 }

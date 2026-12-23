@@ -85,9 +85,11 @@ async function runTests() {
     // 6. Test createRollback
     if (lastHealthy) {
       const rollback = await createRollback({
+        deploymentId: lastHealthy.id,
         targetDeploymentId: lastHealthy.id,
         trigger: 'automatic',
-        strategy: 'rerun'
+        strategy: 'rerun',
+        status: 'triggered'
       });
       console.log("✅ createRollback:", rollback.id);
     }

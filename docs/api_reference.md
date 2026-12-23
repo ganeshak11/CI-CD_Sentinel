@@ -105,7 +105,21 @@ Register a new service to track.
   - `environment` (optional): `production` | `staging` | `development`
   - `path_filter` (optional): Glob pattern for monorepo support (e.g., `services/payment/**`). If empty, the service matches all webhooks from the repo (standard microservice behavior). Multiple services can share the same `github_repo` with different `path_filter` values.
   - `dependencies` (optional): Array of other registered service names — creates `DEPENDS_ON` relationships for blast radius analysis
-  - `rollback_strategy` (optional): `rerun` (default — re-run previous successful workflow) | `workflow_dispatch` (trigger a specific workflow)
+  - `rollback_strategy` (optional): `rerun` (default — re-run previous successful workflow) | `workflow_dispatch` (start the same workflow with the commit to restore). For `workflow_dispatch`, the workflow must declare a `rollback_sha` input and check it out, otherwise GitHub rejects the rollback:
+    ```yaml
+    on:
+      push:
+        branches: [main]
+      workflow_dispatch:
+        inputs:
+          rollback_sha:
+            description: Commit to restore (set by Sentinel)
+            required: false
+    # ...
+        - uses: actions/checkout@v4
+          with:
+            ref: ${{ inputs.rollback_sha || github.sha }}
+    ```
 
 ### `POST /api/services/import`
 Bulk import services from a YAML config file.

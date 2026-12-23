@@ -24,14 +24,14 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 
 | Feature | Assignee | Status | Notes |
 |---|---|---|---|
-| Automated Rollback Engine (Re-run API) | Abdul | ⚪ Not Started | Tier 1 auto + Tier 2 manual rollback via GitHub API |
+| Automated Rollback Engine (Re-run API) | Abdul | 🟡 In Progress | Code complete in PR #18, awaiting merge. `rerun` + `workflow_dispatch` |
 | Rollback Graph Relationships | Ganesh | 🟢 Completed | `Rollback` node, `TRIGGERED_ROLLBACK` rel, `getLastHealthyDeployment()` |
-| LogFetchJob Pipeline (Zip Fetch & Parse) | Chinmay | ⚪ Not Started | GitHub Actions log ZIP → extract → last 500 lines in Redis |
-| RCA Engine (Regex Rules & Status) | Chinmay | ⚪ Not Started | 8 error pattern types, confidence scoring, `ErrorPattern` nodes |
+| LogFetchJob Pipeline (Zip Fetch & Parse) | Chinmay | 🟢 Completed | GitHub Actions log ZIP → extract → last 500 lines in Redis |
+| RCA Engine (Regex Rules & Status) | Chinmay | 🟢 Completed | 8 error pattern types, confidence scoring, `ErrorPattern` nodes |
 | RCA Panel UI | Varsha | ⚪ Not Started | Deployment detail page — error patterns, log viewer, changed files |
 | Deployment Comparison UI | Varsha | ⚪ Not Started | Rollback console — preview modal, confirm rollback, redeploy button |
-| Notification Templates (Slack/Email/PR) | Abdul | ⚪ Not Started | `@slack/webhook` + `nodemailer`, triggered on failure & rollback |
-| V2 Integration & E2E Testing | Ganesh | ⚪ Not Started | `docs/v2_test_plan.md`, PR reviews, schema migrations |
+| Notification Templates (Slack/Email/PR) | Abdul | 🟡 In Progress | Slack + email code complete in PR #18, awaiting merge. PR comments not built |
+| V2 Integration & E2E Testing | Ganesh | 🟡 In Progress | Test plan written; manual testing pending |
 
 ---
 

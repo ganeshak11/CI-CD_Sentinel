@@ -1,10 +1,12 @@
 import * as graphService from './graphService';
 import { getChangedFiles } from './github.service';
+import * as notificationService from './notificationService';
 import { fetchLogs } from './logFetchJob';
 import { analyzeLog } from './rcaService';
 import {
   CreateDeploymentInput,
   CreateCommitInput,
+  Deployment,
   DeploymentConclusion,
   Service,
 } from '../types/deployment.types';
@@ -86,7 +88,7 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
     console.log(`[webhookService] Monorepo path matched. Evaluating ${services.length} services...`);
     try {
       const changedFiles = await getChangedFiles(repoFullName, commitSha);
-      console.log(`[webhookService] Commit ${commitSha} changed files:`, changedFiles);
+      console.log(`[webhookService] Commit ${commitSha} changed files:`, changedFiles.map((file) => file.path));
 
       matchedServices = services.filter((service) => {
         if (!service.pathFilter || service.pathFilter.trim() === '') {
@@ -94,7 +96,7 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
           return true;
         }
 
-        const isMatch = changedFiles.some((file) => matchGlob(file, service.pathFilter!));
+        const isMatch = changedFiles.some((file) => matchGlob(file.path, service.pathFilter!));
         console.log(`[webhookService] Service ${service.name} pathFilter "${service.pathFilter}" matched: ${isMatch}`);
         return isMatch;
       });
@@ -112,6 +114,7 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
   }
 
   // Create/Merge deployment nodes for all matched services
+  const deployments: Deployment[] = [];
   for (const service of matchedServices) {
     const deploymentInput: CreateDeploymentInput = {
       workflowRunId,
@@ -127,7 +130,26 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
     };
 
     console.log(`[webhookService] Merging deployment for service ${service.name}...`);
-    await graphService.createDeployment(deploymentInput);
+    const deployment = await graphService.createDeployment(deploymentInput);
+    deployments.push(deployment);
+
+    // Send failure notifications asynchronously (non-blocking)
+    if (deployment.conclusion === 'failure') {
+      console.log(`[webhookService] Deployment failed for ${service.name}. Sending notifications...`);
+      
+      // Send Slack alert (fire and forget)
+      notificationService.sendDeploymentAlert(deployment, service).catch((err) => {
+        console.error(`[webhookService] Failed to send Slack alert for deployment ${deployment.id}:`, err);
+      });
+
+      // Send email alert if ALERT_EMAIL is configured (fire and forget)
+      const alertEmail = process.env.ALERT_EMAIL;
+      if (alertEmail) {
+        notificationService.sendDeploymentFailureEmail(deployment, service, alertEmail).catch((err) => {
+          console.error(`[webhookService] Failed to send email alert for deployment ${deployment.id}:`, err);
+        });
+      }
+    }
   }
 
   // Create commit node and link it to all created deployments (linked via workflowRunId)
@@ -165,19 +187,12 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
           const patterns = analyzeLog(logText);
           console.log(`[webhookService] RCA found ${patterns.length} error pattern(s) for run ${workflowRunId}`);
 
-          // Step 3: Create ErrorPattern nodes for each matched service deployment
-          for (const service of matchedServices) {
-            // Find the deployment ID for this service's deployment
-            const deployments = await graphService.getDeployments(service.id, 1, 0);
-            const deployment = deployments[0];
-            if (!deployment) continue;
-
-            for (const pattern of patterns) {
-              try {
-                await graphService.createErrorPattern(deployment.id, pattern);
-              } catch (patternErr: any) {
-                console.error(`[webhookService] Failed to create error pattern: ${patternErr.message}`);
-              }
+          // Step 3: Store them on the deployments of THIS run (a newer one may exist by now)
+          for (const deployment of deployments) {
+            try {
+              await graphService.replaceErrorPatterns(deployment.id, patterns);
+            } catch (patternErr: any) {
+              console.error(`[webhookService] Failed to store error patterns: ${patternErr.message}`);
             }
           }
         }
@@ -185,9 +200,9 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
         // Step 4: Record changed files from the commit
         try {
           const changedFiles = await getChangedFiles(repoFullName, commitSha);
-          for (const filePath of changedFiles) {
+          for (const file of changedFiles) {
             try {
-              await graphService.createFileChange(commitSha, filePath, 'modified');
+              await graphService.createFileChange(commitSha, file.path, file.changeType);
             } catch (fileErr: any) {
               console.error(`[webhookService] Failed to create file change node: ${fileErr.message}`);
             }
@@ -200,6 +215,13 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
         console.error(`[webhookService] RCA pipeline error (non-fatal): ${rcaErr.message}`);
       }
     })();
+  } else if (conclusionRaw === 'success') {
+    // A re-run that passes makes the errors of its failed attempt obsolete
+    for (const deployment of deployments) {
+      graphService.replaceErrorPatterns(deployment.id, []).catch((err) => {
+        console.error(`[webhookService] Failed to clear error patterns: ${err.message}`);
+      });
+    }
   }
 
   const matchedNames = matchedServices.map((s) => s.name).join(', ');

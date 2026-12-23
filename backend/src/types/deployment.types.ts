@@ -142,10 +142,11 @@ export interface File {
 
 export interface Rollback {
   id: string;
+  deploymentId: string;        // the failing deployment being rolled back
   triggeredAt: string;
   trigger: 'automatic' | 'manual';
   strategy: 'rerun' | 'workflow_dispatch';
-  targetDeploymentId: string;
+  targetDeploymentId: string;  // the healthy deployment being restored
   status: 'pending' | 'triggered' | 'failed';
 }
 
