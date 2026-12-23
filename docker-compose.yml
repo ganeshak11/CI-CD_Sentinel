@@ -68,11 +68,14 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:3001
     container_name: sentinel-frontend
     ports:
       - "3000:3000"
     env_file:
-      - ./frontend/.env.local
+      - path: ./frontend/.env.local
+        required: false
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:3001
     depends_on:
