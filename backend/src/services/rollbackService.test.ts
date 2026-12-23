@@ -1,6 +1,6 @@
 jest.mock('./graphService');
 jest.mock('./notificationService');
-jest.mock('axios', () => ({ __esModule: true, default: { post: jest.fn() } }));
+jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 
 import axios from 'axios';
 import * as graphService from './graphService';
@@ -16,6 +16,7 @@ import {
 const graph = jest.mocked(graphService);
 const notify = jest.mocked(notificationService);
 const post = axios.post as jest.Mock;
+const get = axios.get as jest.Mock;
 
 const service = {
   id: 'svc-1',
@@ -138,12 +139,24 @@ describe('rollbackService', () => {
       expect(graph.getBlockingRollback).not.toHaveBeenCalled();
     });
 
-    it("returns 'failed' for a strategy that is not implemented", async () => {
+    it('dispatches the workflow with the commit to restore', async () => {
       graph.getServiceById.mockResolvedValue({
         ...service, rollbackStrategy: 'workflow_dispatch', latestDeployment: null, latestHealth: null,
       });
-      await expect(triggerManualRollback('dep-bad')).resolves.toMatchObject({ status: 'failed' });
-      expect(post).not.toHaveBeenCalled();
+      get.mockResolvedValue({ data: { workflow_id: 7, head_branch: 'main', head_sha: 'good-sha' } });
+
+      await expect(triggerManualRollback('dep-bad')).resolves.toMatchObject({
+        strategy: 'workflow_dispatch', status: 'triggered',
+      });
+
+      const actions = 'https://api.github.com/repos/acme/api-service/actions';
+      expect(get).toHaveBeenCalledWith(`${actions}/runs/100`, expect.anything());
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post).toHaveBeenCalledWith(
+        `${actions}/workflows/7/dispatches`,
+        { ref: 'main', inputs: { rollback_sha: 'good-sha' } },
+        expect.anything()
+      );
     });
 
     it('rejects with 404 for an unknown deployment and 409 without a target', async () => {

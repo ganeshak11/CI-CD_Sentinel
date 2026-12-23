@@ -260,9 +260,7 @@ describe('Graph Service', () => {
       const mockResult = {
         records: [
           {
-            get: jest.fn().mockReturnValue({
-              properties: { path: 'src/index.ts', changeType: 'modified' },
-            }),
+            get: jest.fn().mockReturnValue({ path: 'src/index.ts', changeType: 'modified' }),
           },
         ],
       };
@@ -341,7 +339,7 @@ describe('Graph Service', () => {
               if (key === 'd') return { properties: { id: 'dep-123' } };
               if (key === 'commit') return { properties: { sha: 'abc' } };
               if (key === 'errorPatterns') return [{ properties: { type: 'oom_kill' } }];
-              if (key === 'changedFiles') return [{ properties: { path: 'src/main.ts' } }];
+              if (key === 'changedFiles') return [{ path: 'src/main.ts', changeType: 'added' }];
               return null;
             }),
           },
@@ -356,7 +354,7 @@ describe('Graph Service', () => {
         deployment: { id: 'dep-123' },
         commit: { sha: 'abc' },
         errorPatterns: [{ type: 'oom_kill' }],
-        changedFiles: [{ path: 'src/main.ts' }],
+        changedFiles: [{ path: 'src/main.ts', changeType: 'added' }],
       });
     });
 

@@ -1,4 +1,12 @@
 import axios from 'axios';
+import { File } from '../types/deployment.types';
+
+/** Map GitHub's file status onto the three change types Sentinel tracks. */
+function toChangeType(status: string): File['changeType'] {
+  if (status === 'added' || status === 'copied') return 'added';
+  if (status === 'removed') return 'deleted';
+  return 'modified'; // modified, renamed, changed
+}
 
 /**
  * Fetch the list of changed files for a specific commit SHA using the GitHub REST API.
@@ -7,7 +15,7 @@ import axios from 'axios';
  * @param repoFullName E.g. "acme/payment-service"
  * @param sha Git commit SHA
  */
-export async function getChangedFiles(repoFullName: string, sha: string): Promise<string[]> {
+export async function getChangedFiles(repoFullName: string, sha: string): Promise<File[]> {
   const token = process.env.GITHUB_TOKEN;
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
@@ -24,7 +32,10 @@ export async function getChangedFiles(repoFullName: string, sha: string): Promis
   try {
     const response = await axios.get(url, { headers, timeout: 10000 });
     const files = response.data.files || [];
-    return files.map((f: any) => f.filename);
+    return files.map((f: { filename: string; status: string }) => ({
+      path: f.filename,
+      changeType: toChangeType(f.status),
+    }));
   } catch (error: any) {
     console.error(
       `[github.service] Failed to fetch changed files for ${repoFullName}@${sha}:`,

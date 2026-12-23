@@ -1,7 +1,7 @@
 /**
- * Runs the rollback queries against a real Neo4j; mocks cannot catch a wrong
+ * Runs the V2 queries against a real Neo4j; mocks cannot catch a wrong
  * relationship name or direction. Skipped unless RUN_NEO4J_TESTS=1:
- *   RUN_NEO4J_TESTS=1 npx jest rollbackQueries
+ *   RUN_NEO4J_TESTS=1 npx jest graphQueries
  * Everything it creates is deleted again.
  */
 import { driver, executeQuery } from '../db/index';
@@ -10,8 +10,8 @@ import { DeploymentConclusion } from '../types/deployment.types';
 
 const describeDb = process.env.RUN_NEO4J_TESTS === '1' ? describe : describe.skip;
 
-describeDb('rollback queries (Neo4j)', () => {
-  const suffix = `rollback-test-${Date.now()}`;
+describeDb('V2 graph queries (Neo4j)', () => {
+  const suffix = `graph-test-${Date.now()}`;
   let serviceId: string;
   let dependentId: string;
   let run = Date.now();
@@ -44,7 +44,10 @@ describeDb('rollback queries (Neo4j)', () => {
       `MATCH (s:Service) WHERE s.id IN $ids
        OPTIONAL MATCH (d:Deployment)-[:DEPLOYED_TO]->(s)
        OPTIONAL MATCH (d)-[:TRIGGERED_ROLLBACK]->(r:Rollback)
-       DETACH DELETE r, d, s`,
+       OPTIONAL MATCH (d)-[:CAUSED_ERROR]->(e:ErrorPattern)
+       OPTIONAL MATCH (d)-[:BASED_ON]->(c:Commit)
+       OPTIONAL MATCH (c)-[:CHANGED_FILE]->(f:File)
+       DETACH DELETE r, e, f, c, d, s`,
       { ids: [serviceId, dependentId] }
     )
   );
@@ -85,6 +88,61 @@ describeDb('rollback queries (Neo4j)', () => {
     expect(triggered).toMatchObject({ ...input, status: 'triggered' });
     expect((await graph.getBlockingRollback(serviceId, bad.id, future))?.id).toBe(triggered.id);
     expect(await graph.getBlockingRollback(serviceId, good.id, future)).toBeNull();
+  });
+
+  it('does not roll back to a deployment that was itself rolled back', async () => {
+    const good = await deploy(1, 'success');
+    const bad = await deploy(2, 'success');
+    await graph.createRollback({
+      deploymentId: bad.id, targetDeploymentId: good.id,
+      trigger: 'manual', strategy: 'rerun', status: 'triggered',
+    });
+    const next = await deploy(3, 'success');
+    expect((await graph.getRollbackTarget(next.id))?.id).toBe(good.id);
+  });
+
+  it('does not auto-roll back a run that a workflow_dispatch rollback started', async () => {
+    const good = await deploy(1, 'success');
+    const bad = await deploy(2, 'success');
+    const rollback = await graph.createRollback({
+      deploymentId: bad.id, targetDeploymentId: good.id,
+      trigger: 'automatic', strategy: 'workflow_dispatch', status: 'triggered',
+    });
+    const startedAt = (minutes: number) => ({
+      startedAt: new Date(Date.now() + minutes * 60_000).toISOString().replace(/\.\d+Z/, 'Z'),
+    });
+    const dispatched = await deploy(3, 'success', startedAt(0));
+    const later = await deploy(4, 'success', startedAt(60));
+    const future = '2100-01-01T00:00:00.000Z';
+
+    expect((await graph.getBlockingRollback(serviceId, dispatched.id, future))?.id).toBe(rollback.id);
+    expect(await graph.getBlockingRollback(serviceId, later.id, future)).toBeNull();
+  });
+
+  it('replaces error patterns and keeps the change type per commit', async () => {
+    const pattern = (message: string) => ({
+      type: 'oom_kill' as const, severity: 'critical' as const, confidence: 0.9, message,
+    });
+    const file = `src/${suffix}.ts`;
+    const [first, second] = [await deploy(1, 'failure'), await deploy(2, 'failure')];
+    for (const [d, changeType] of [[first, 'added'], [second, 'deleted']] as const) {
+      const sha = `${changeType}-${suffix}`;
+      await graph.createCommit(
+        { sha, message: 'm', author: 'a', authorEmail: 'e', timestamp: d.startedAt, repoUrl: 'r' },
+        Number(d.workflowRunId)
+      );
+      await expect(graph.createFileChange(sha, file, changeType)).resolves.toEqual({ path: file, changeType });
+    }
+
+    await graph.replaceErrorPatterns(first.id, [pattern('one'), pattern('two')]);
+    await graph.replaceErrorPatterns(first.id, [pattern('three')]);
+
+    const rca = await graph.getDeploymentWithRCA(first.id);
+    expect(rca?.errorPatterns.map((e) => e.message)).toEqual(['three']);
+    expect(rca?.changedFiles).toEqual([{ path: file, changeType: 'added' }]);
+
+    await graph.replaceErrorPatterns(first.id, []);
+    expect((await graph.getDeploymentWithRCA(first.id))?.errorPatterns).toEqual([]);
   });
 
   it('finds services that depend on this one', async () => {

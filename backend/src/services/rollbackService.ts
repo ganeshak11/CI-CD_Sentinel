@@ -6,7 +6,10 @@
  * Tier 2 — Manual: triggerManualRollback() via the API.
  *
  * Both restore the last successful deployment that came before the failing one
- * by re-running its GitHub Actions workflow run.
+ * using the service's rollback strategy:
+ *  - rerun (default): re-run that deployment's workflow run.
+ *  - workflow_dispatch: start its workflow with the commit to deploy as the
+ *    `rollback_sha` input. The workflow must declare that input.
  */
 
 import axios from 'axios';
@@ -181,10 +184,11 @@ async function performRollback(
   let status: Rollback['status'] = 'triggered';
 
   try {
-    if (strategy !== 'rerun') {
-      throw new Error(`${strategy} strategy not yet implemented`);
+    if (strategy === 'workflow_dispatch') {
+      await dispatchWorkflow(service.repoUrl, target);
+    } else {
+      await rerunWorkflow(service.repoUrl, target);
     }
-    await rerunWorkflow(service.repoUrl, target);
   } catch (err) {
     status = 'failed';
     console.error(`[rollbackService] Failed to call GitHub API for rollback: ${errorMessage(err)}`);
@@ -208,24 +212,47 @@ async function performRollback(
   return rollback;
 }
 
-/**
- * POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun
- * axios rejects on any non-2xx response.
- */
-async function rerunWorkflow(repoFullName: string, deployment: Deployment): Promise<void> {
+/** axios config for GitHub calls. axios rejects on any non-2xx response. */
+function githubRequest() {
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new Error('GITHUB_TOKEN not configured');
 
+  return {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      Accept: 'application/vnd.github+json',
+    },
+    timeout: 10000,
+  };
+}
+
+/** POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun */
+async function rerunWorkflow(repoFullName: string, deployment: Deployment): Promise<void> {
   await axios.post(
     `https://api.github.com/repos/${repoFullName}/actions/runs/${deployment.workflowRunId}/rerun`,
     {},
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        Accept: 'application/vnd.github+json',
-      },
-      timeout: 10000,
-    }
+    githubRequest()
+  );
+}
+
+/**
+ * POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches
+ *
+ * `ref` can only be a branch or tag, so the commit to restore is passed as the
+ * `rollback_sha` input. GitHub rejects inputs a workflow does not declare, so a
+ * workflow that is not set up for this fails instead of deploying the branch head.
+ */
+async function dispatchWorkflow(repoFullName: string, deployment: Deployment): Promise<void> {
+  const actionsUrl = `https://api.github.com/repos/${repoFullName}/actions`;
+  const { data: run } = await axios.get(
+    `${actionsUrl}/runs/${deployment.workflowRunId}`,
+    githubRequest()
+  );
+
+  await axios.post(
+    `${actionsUrl}/workflows/${run.workflow_id}/dispatches`,
+    { ref: run.head_branch, inputs: { rollback_sha: run.head_sha } },
+    githubRequest()
   );
 }
