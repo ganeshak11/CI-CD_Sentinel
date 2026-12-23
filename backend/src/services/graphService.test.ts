@@ -2,14 +2,16 @@ import { v4 as uuidv4 } from 'uuid';
 import {
   createService,
   findServicesByRepo,
-  createDeployment,
-  createCommit,
-  getServiceById,
-  getAllServices,
   bulkCreateServices,
+  createDeployment,
   createHealthCheck,
   getHealthHistory,
-  deleteService,
+  createErrorPattern,
+  createFileChange,
+  getLastHealthyDeployment,
+  createRollback,
+  getDeploymentWithRCA,
+  getDeploymentChain,
 } from './graphService';
 import { driver, executeQuery } from '../db/index';
 
@@ -127,6 +129,48 @@ describe('Graph Service', () => {
     });
   });
 
+  describe('createDeployment', () => {
+    const baseInput = {
+      workflowRunId: 42,
+      workflowName: 'CI',
+      branch: 'main',
+      status: 'completed' as const,
+      conclusion: 'success' as const,
+      triggeredBy: 'tester',
+      startedAt: '2026-01-01T00:00:00.000Z',
+      completedAt: '2026-01-01T00:01:00.000Z',
+      commitSha: 'abc',
+    };
+
+    beforeEach(() => {
+      (uuidv4 as jest.Mock).mockReturnValue('mock-uuid-dep');
+      (executeQuery as jest.Mock).mockResolvedValue({
+        records: [{ get: jest.fn().mockReturnValue({ properties: { id: 'mock-uuid-dep' } }) }],
+      });
+    });
+
+    it('merges on workflowRunId AND serviceId so monorepo services get separate deployments', async () => {
+      await createDeployment({ ...baseInput, serviceId: 'svc-a' });
+      await createDeployment({ ...baseInput, serviceId: 'svc-b' });
+
+      const [queryA, paramsA] = (executeQuery as jest.Mock).mock.calls[0];
+      const [, paramsB] = (executeQuery as jest.Mock).mock.calls[1];
+
+      expect(queryA).toMatch(
+        /MERGE \(d:Deployment \{ workflowRunId: \$workflowRunId, serviceId: \$serviceId \}\)/
+      );
+      expect(paramsA.serviceId).toBe('svc-a');
+      expect(paramsB.serviceId).toBe('svc-b');
+      expect(paramsA.workflowRunId.toNumber()).toBe(42);
+    });
+
+    it('computes duration in seconds', async () => {
+      await createDeployment({ ...baseInput, serviceId: 'svc-a' });
+      const [, params] = (executeQuery as jest.Mock).mock.calls[0];
+      expect(params.duration).toBe(60);
+    });
+  });
+
   describe('HealthCheck functions', () => {
     it('should create a health check record', async () => {
       const mockResult = {
@@ -180,6 +224,153 @@ describe('Graph Service', () => {
       expect(executeQuery).toHaveBeenCalledWith(expect.any(String), { serviceId: 'svc-1', limit: 10 });
       expect(result).toHaveLength(2);
       expect(result[0]).toEqual({ id: 'health-1', serviceId: 'svc-1' });
+    });
+  });
+
+  describe('V2: Graph Intelligence Queries', () => {
+    it('should create an error pattern', async () => {
+      (uuidv4 as jest.Mock).mockReturnValue('mock-uuid-error');
+      const mockResult = {
+        records: [
+          {
+            get: jest.fn().mockReturnValue({
+              properties: { id: 'mock-uuid-error', type: 'oom_kill', message: 'Out of memory' },
+            }),
+          },
+        ],
+      };
+      (executeQuery as jest.Mock).mockResolvedValue(mockResult);
+
+      const result = await createErrorPattern('dep-123', {
+        type: 'oom_kill',
+        message: 'Out of memory',
+        severity: 'critical',
+        confidence: 0.9,
+      });
+
+      expect(executeQuery).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+        deploymentId: 'dep-123',
+        type: 'oom_kill',
+        severity: 'critical',
+      }));
+      expect(result).toEqual({ id: 'mock-uuid-error', type: 'oom_kill', message: 'Out of memory' });
+    });
+
+    it('should create a file change', async () => {
+      const mockResult = {
+        records: [
+          {
+            get: jest.fn().mockReturnValue({
+              properties: { path: 'src/index.ts', changeType: 'modified' },
+            }),
+          },
+        ],
+      };
+      (executeQuery as jest.Mock).mockResolvedValue(mockResult);
+
+      const result = await createFileChange('commit-sha-123', 'src/index.ts', 'modified');
+
+      expect(executeQuery).toHaveBeenCalledWith(expect.any(String), {
+        commitSha: 'commit-sha-123',
+        filePath: 'src/index.ts',
+        changeType: 'modified',
+      });
+      expect(result).toEqual({ path: 'src/index.ts', changeType: 'modified' });
+    });
+
+    it('should get the last healthy deployment', async () => {
+      const mockResult = {
+        records: [
+          {
+            get: jest.fn().mockReturnValue({
+              properties: { id: 'dep-456', conclusion: 'success' },
+            }),
+          },
+        ],
+      };
+      (executeQuery as jest.Mock).mockResolvedValue(mockResult);
+
+      const result = await getLastHealthyDeployment('svc-123');
+
+      expect(executeQuery).toHaveBeenCalledWith(expect.any(String), { serviceId: 'svc-123' });
+      expect(result).toEqual({ id: 'dep-456', conclusion: 'success' });
+    });
+
+    it('should return null if no healthy deployment found', async () => {
+      (executeQuery as jest.Mock).mockResolvedValue({ records: [] });
+      const result = await getLastHealthyDeployment('svc-123');
+      expect(result).toBeNull();
+    });
+
+    it('should create a rollback', async () => {
+      (uuidv4 as jest.Mock).mockReturnValue('mock-uuid-rollback');
+      const mockResult = {
+        records: [
+          {
+            get: jest.fn().mockReturnValue({
+              properties: { id: 'mock-uuid-rollback', targetDeploymentId: 'dep-123', trigger: 'manual' },
+            }),
+          },
+        ],
+      };
+      (executeQuery as jest.Mock).mockResolvedValue(mockResult);
+
+      const result = await createRollback({
+        targetDeploymentId: 'dep-123',
+        trigger: 'manual',
+        strategy: 'rerun',
+      });
+
+      expect(executeQuery).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+        targetDeploymentId: 'dep-123',
+        trigger: 'manual',
+        strategy: 'rerun',
+        status: 'triggered',
+      }));
+      expect(result).toEqual({ id: 'mock-uuid-rollback', targetDeploymentId: 'dep-123', trigger: 'manual' });
+    });
+
+    it('should get a deployment with RCA', async () => {
+      const mockResult = {
+        records: [
+          {
+            get: jest.fn().mockImplementation((key: string) => {
+              if (key === 'd') return { properties: { id: 'dep-123' } };
+              if (key === 'commit') return { properties: { sha: 'abc' } };
+              if (key === 'errorPatterns') return [{ properties: { type: 'oom_kill' } }];
+              if (key === 'changedFiles') return [{ properties: { path: 'src/main.ts' } }];
+              return null;
+            }),
+          },
+        ],
+      };
+      (executeQuery as jest.Mock).mockResolvedValue(mockResult);
+
+      const result = await getDeploymentWithRCA('dep-123');
+
+      expect(executeQuery).toHaveBeenCalledWith(expect.any(String), { deploymentId: 'dep-123' });
+      expect(result).toEqual({
+        deployment: { id: 'dep-123' },
+        commit: { sha: 'abc' },
+        errorPatterns: [{ type: 'oom_kill' }],
+        changedFiles: [{ path: 'src/main.ts' }],
+      });
+    });
+
+    it('should get deployment chain', async () => {
+      const mockResult = {
+        records: [
+          { get: jest.fn().mockReturnValue({ properties: { id: 'dep-1' } }) },
+          { get: jest.fn().mockReturnValue({ properties: { id: 'dep-2' } }) },
+        ],
+      };
+      (executeQuery as jest.Mock).mockResolvedValue(mockResult);
+
+      const result = await getDeploymentChain('svc-1', 5);
+
+      expect(executeQuery).toHaveBeenCalledWith(expect.any(String), { serviceId: 'svc-1', limit: 5 });
+      expect(result).toHaveLength(2);
+      expect(result[0]).toEqual({ id: 'dep-1' });
     });
   });
 });

@@ -116,29 +116,37 @@ export interface HealthCheck {
   checkedAt: string; // ISO timestamp
 }
 
-// ─── Rollback ────────────────────────────────────────────────────────────────
+// ─── RCA & Analytics (V2) ─────────────────────────────────────────────────────
 
-export type RollbackTrigger = 'automatic' | 'manual';
-export type RollbackStatus = 'pending' | 'triggered' | 'failed';
+export interface ErrorPattern {
+  id: string;
+  type:
+    | 'build_failure'
+    | 'test_failure'
+    | 'oom_kill'
+    | 'timeout'
+    | 'missing_secret'
+    | 'network_error'
+    | 'dependency_conflict'
+    | 'lint_error';
+  message: string;
+  severity: 'critical' | 'warning' | 'info';
+  confidence: number;
+  detectedAt: string;
+}
+
+export interface File {
+  path: string;
+  changeType: 'added' | 'modified' | 'deleted';
+}
 
 export interface Rollback {
   id: string;
-  deploymentId: string;           // Deployment that was rolled back
-  triggeredAt: string;            // ISO timestamp
-  trigger: RollbackTrigger;       // 'automatic' or 'manual'
-  strategy: RollbackStrategy;     // 'rerun' or 'workflow_dispatch'
-  targetDeploymentId: string;     // Deployment being rolled back to
-  status: RollbackStatus;         // 'pending', 'triggered', or 'failed'
-}
-
-export interface CreateRollbackInput {
-  id: string;
-  deploymentId: string;
   triggeredAt: string;
-  trigger: RollbackTrigger;
-  strategy: RollbackStrategy;
+  trigger: 'automatic' | 'manual';
+  strategy: 'rerun' | 'workflow_dispatch';
   targetDeploymentId: string;
-  status: RollbackStatus;
+  status: 'pending' | 'triggered' | 'failed';
 }
 
 // ─── Query results ───────────────────────────────────────────────────────────
@@ -150,4 +158,11 @@ export interface ServiceWithHealth extends Service {
 
 export interface DeploymentWithCommit extends Deployment {
   commit: Commit | null;
+}
+
+export interface DeploymentWithRCA {
+  deployment: Deployment;
+  errorPatterns: ErrorPattern[];
+  commit: Commit | null;
+  changedFiles: File[];
 }
