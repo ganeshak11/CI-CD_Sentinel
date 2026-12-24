@@ -59,7 +59,7 @@ export default function DeploymentDetail() {
               <p>Status: {rca.deployment.conclusion ?? rca.deployment.status}</p>
               <p>
                 Duration:{" "}
-                {rca.deployment.duration === null
+                {rca.deployment.duration == null
                   ? "Not finished"
                   : `${rca.deployment.duration} seconds`}
               </p>

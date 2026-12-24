@@ -17,25 +17,36 @@ function timeAgo(date: string) {
 }
 
 export default function Dashboard() {
-  const [services, setServices] = useState<Service[]>([]);
-  const [failures, setFailures] = useState<DeploymentSummary[]>([]);
+  const [services, setServices] = useState<Service[] | null>(null);
+  const [failures, setFailures] = useState<DeploymentSummary[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
 
   async function loadData() {
-    try {
-      const [serviceData, deploymentData] = await Promise.all([getServices(), getDeployments()]);
-      const deployments: DeploymentSummary[] = deploymentData;
-      setServices(serviceData);
+    // Independent requests: one failing must not hide the other's data
+    const [serviceResult, deploymentResult] = await Promise.allSettled([
+      getServices(),
+      getDeployments(),
+    ]);
+    const errors: string[] = [];
+
+    if (serviceResult.status === "fulfilled") {
+      setServices(serviceResult.value);
+    } else {
+      errors.push("Failed to load services");
+    }
+
+    if (deploymentResult.status === "fulfilled") {
+      const deployments: DeploymentSummary[] = deploymentResult.value;
       // The API returns newest first
       setFailures(deployments.filter((d) => d.conclusion === "failure").slice(0, 5));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load dashboard");
-    } finally {
-      setLoading(false);
+    } else {
+      errors.push("Failed to load deployments");
     }
+
+    setError(errors.length ? errors.join(". ") : null);
+    setLoading(false);
   }
 
   useEffect(() => {
@@ -57,7 +68,8 @@ export default function Dashboard() {
 
         {error && <p style={{ color: "var(--red)" }}>Error: {error}</p>}
 
-        <div className="grid md:grid-cols-3 gap-4">
+        {/* null means not loaded yet; an empty grid shows a "no services" message */}
+        {services && <div className="grid md:grid-cols-3 gap-4">
           {services.map((service) => {
             const healthStatus = service.latestHealth?.status;
             const deployment = service.latestDeployment;
@@ -88,17 +100,19 @@ export default function Dashboard() {
               </div>
             );
           })}
-        </div>
+        </div>}
 
         <h2 className="font-bold text-lg mt-2">Recent Failures</h2>
-        {failures.length === 0 ? (
+        {failures === null ? (
+          <p>Recent failures are unavailable.</p>
+        ) : failures.length === 0 ? (
           <p>No recent failures.</p>
         ) : (
           <ul style={{ paddingLeft: 24 }}>
             {failures.map((failure) => (
               <li key={failure.id}>
                 <Link href={`/deployments/${failure.id}`}>
-                  {services.find((s) => s.id === failure.serviceId)?.name ?? "Unknown service"} on{" "}
+                  {services?.find((s) => s.id === failure.serviceId)?.name ?? "Unknown service"} on{" "}
                   {failure.branch}, {timeAgo(failure.startedAt)}
                 </Link>
               </li>

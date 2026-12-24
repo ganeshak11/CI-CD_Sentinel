@@ -34,7 +34,7 @@ export interface DeploymentSummary {
   triggeredBy: string;
   startedAt: string;
   completedAt: string | null;
-  duration: number | null; // seconds
+  duration?: number | null; // seconds; Neo4j omits it until the run finishes
 }
 
 export interface RCAResult {

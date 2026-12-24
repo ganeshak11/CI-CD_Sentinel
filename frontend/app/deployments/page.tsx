@@ -65,7 +65,7 @@ export default function DeploymentsPage() {
                 <td>{deployment.commit?.sha.slice(0, 7) ?? "-"}</td>
                 <td>{getBadge(deployment.conclusion, deployment.status)}</td>
                 <td>{new Date(deployment.startedAt).toLocaleString()}</td>
-                <td>{deployment.duration === null ? "-" : `${deployment.duration}s`}</td>
+                <td>{deployment.duration == null ? "-" : `${deployment.duration}s`}</td>
               </tr>
             ))}
           </tbody>
