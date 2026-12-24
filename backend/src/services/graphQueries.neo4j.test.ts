@@ -140,7 +140,7 @@ describeDb('V2 graph queries (Neo4j)', () => {
 
     const rca = await graph.getDeploymentWithRCA(first.id);
     expect(rca?.errorPatterns.map((e) => e.message)).toEqual(['three']);
-    expect(rca?.changedFiles).toEqual([{ path: file, changeType: 'added' }]);
+    expect(rca?.changedFiles).toMatchObject([{ path: file, changeType: 'added' }]);
 
     await graph.replaceErrorPatterns(first.id, []);
     expect((await graph.getDeploymentWithRCA(first.id))?.errorPatterns).toEqual([]);
@@ -157,6 +157,71 @@ describeDb('V2 graph queries (Neo4j)', () => {
     const newest = await deploy(2, 'failure');
     const listed = (await graph.getAllServices()).find((s) => s.id === serviceId);
     expect(listed).toMatchObject({ latestDeployment: { id: newest.id }, latestHealth: { status: 'healthy' } });
+  });
+
+  it('feeds the risk score from the history of the service', async () => {
+    const file = `src/${suffix}-risk.ts`;
+    for (let i = 1; i <= 3; i++) {
+      const d = await deploy(i, 'failure');
+      const sha = `risk-${i}-${suffix}`;
+      await graph.createCommit(
+        { sha, message: 'm', author: 'a', authorEmail: 'e', timestamp: d.startedAt, repoUrl: 'r' }, Number(d.workflowRunId)
+      );
+      await graph.createFileChange(sha, file, 'modified', { additions: 5, deletions: 2 });
+    }
+    const current = await deploy(9, 'success');
+    expect(await graph.getRiskHistory(current, [file, 'unknown.ts'])).toEqual({
+      deployments: 3, recentFailure: true, fragileFiles: [file],
+    });
+    await graph.updateDeployment(current.id, { riskScore: 0.4, riskFactors: ['x'], rcaStatus: null });
+    expect(await graph.getDeploymentById(current.id)).toMatchObject({ riskScore: 0.4, riskFactors: ['x'] });
+    expect((await graph.getDeployments(serviceId, 10, 0, true)).map((d) => d.conclusion)).toEqual(Array(3).fill('failure'));
+  });
+
+  it('summarizes health since a point in time and per deployment', async () => {
+    const d = await deploy(1, 'success');
+    await graph.createHealthCheck(serviceId, 'healthy', 200, 100, null);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const since = new Date().toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await graph.createHealthCheck(serviceId, 'degraded', 200, 900, null);
+    expect(await graph.getHealthSince(serviceId, since)).toMatchObject({ total: 1, healthy: 0, statusBefore: 'healthy' });
+    expect(await graph.getDeploymentHealth(d.id)).toEqual({ checks: 2, healthyRate: 0.5, avgResponseMs: 500 });
+    expect(await graph.getDeploymentHealth('nope')).toEqual({ checks: 0, healthyRate: null, avgResponseMs: null });
+  });
+
+  it('flags manual intervention once, and links rollbacks to their target', async () => {
+    const [good, bad] = [await deploy(1, 'success'), await deploy(2, 'failure')];
+    expect(await graph.setIntervention(serviceId, bad.id)).toBe(true);
+    expect(await graph.setIntervention(serviceId, bad.id)).toBe(false);
+    expect(await graph.setIntervention(serviceId, null)).toBe(true);
+
+    await graph.createRollback({
+      deploymentId: bad.id, targetDeploymentId: good.id, trigger: 'manual', strategy: 'rerun', status: 'triggered', reason: 'why',
+    });
+    const { records } = await executeQuery(
+      'MATCH (d:Deployment { id: $id })-[:TRIGGERED_ROLLBACK]->(r)-[:ROLLED_BACK_TO]->(t) RETURN t.id AS target, d.rolledBackAt AS at, r.reason AS reason',
+      { id: bad.id }
+    );
+    expect(records[0].toObject()).toEqual({ target: good.id, at: expect.any(String), reason: 'why' });
+  });
+
+  it('links errors to the files they mention', async () => {
+    const d = await deploy(1, 'failure');
+    const sha = `rel-${suffix}`;
+    const file = `src/${suffix}-rel.ts`;
+    await graph.createCommit({ sha, message: 'm', author: 'a', authorEmail: 'e', timestamp: '', repoUrl: 'r' }, Number(d.workflowRunId));
+    await graph.createFileChange(sha, file, 'modified', { additions: 3, deletions: 1 });
+    const base = { message: 'm', severity: 'info' as const };
+    await graph.replaceErrorPatterns(d.id, [
+      { ...base, type: 'timeout', confidence: 0.6 },
+      { ...base, type: 'network_error', confidence: 0.9, count: 4, relatedFiles: [file] },
+    ]);
+    const rca = await graph.getDeploymentWithRCA(d.id);
+    expect(rca?.errorPatterns).toMatchObject([
+      { type: 'network_error', count: 4, relatedFiles: [file] }, { type: 'timeout', count: 1, relatedFiles: [] },
+    ]);
+    expect(rca?.changedFiles).toEqual([{ path: file, changeType: 'modified', additions: 3, deletions: 1 }]);
   });
 
   it('finds services that depend on this one', async () => {

@@ -10,7 +10,9 @@
 
 import { IncomingWebhook } from '@slack/webhook';
 import nodemailer from 'nodemailer';
-import { Deployment, Rollback, Service } from '../types/deployment.types';
+import { Deployment, DeploymentWithRCA, Rollback, Service } from '../types/deployment.types';
+import { commentOnPullRequest } from './github.service';
+import { summarizeRCA } from './rcaService';
 
 // ─── Slack Configuration ──────────────────────────────────────────────────────
 
@@ -126,6 +128,37 @@ export async function sendDeploymentAlert(
   }
 }
 
+const dashboardUrl = (deploymentId: string) =>
+  `${process.env.SENTINEL_BASE_URL || 'http://localhost:3000'}/deployments/${deploymentId}`;
+
+const shortSha = (rca: DeploymentWithRCA | null) => rca?.commit?.sha.slice(0, 7) ?? 'unknown';
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The most certain error on one line, without backticks so it fits in code formatting. */
+function rootCause(rca: DeploymentWithRCA | null): string | null {
+  const top = rca?.errorPatterns[0];
+  if (!top) return null;
+  return `${top.message.replace(/[`\r\n]+/g, ' ').trim()} (${top.count ?? 1}x)`;
+}
+
+const relatedFiles = (rca: DeploymentWithRCA | null): string[] =>
+  [...new Set(rca?.errorPatterns.flatMap((e) => e.relatedFiles ?? []) ?? [])].slice(0, 5);
+
+/** Reason, root cause and suggested action, for Slack and pull requests. */
+function rootCauseLines(reason: string | undefined, rca: DeploymentWithRCA | null, bold: string): string[] {
+  const cause = rootCause(rca);
+  const files = relatedFiles(rca);
+  const action = rca && summarizeRCA(rca).suggestedAction;
+  return [
+    reason && `${bold}Reason:${bold} ${reason}`,
+    cause && `${bold}Root cause:${bold} \`${cause}\``,
+    files.length > 0 && `${bold}Related files:${bold} ${files.map((f) => `\`${f}\``).join(', ')}`,
+    action && `${bold}Suggested action:${bold} ${action}`,
+  ].filter((line): line is string => Boolean(line));
+}
+
 /** Title shared by the Slack and email rollback alerts, e.g. "🔄 Manual Rollback Triggered". */
 function rollbackTitle(rollback: Rollback): string {
   const kind = rollback.trigger === 'manual' ? 'Manual' : 'Automatic';
@@ -145,7 +178,8 @@ function rollbackTitle(rollback: Rollback): string {
 export async function sendRollbackAlert(
   rollback: Rollback,
   service: Service,
-  targetDeployment: Deployment
+  targetDeployment: Deployment,
+  rca: DeploymentWithRCA | null = null
 ): Promise<void> {
   if (!slackClient) {
     console.log('[notificationService] Slack webhook URL not configured. Skipping rollback alert.');
@@ -193,6 +227,16 @@ export async function sendRollbackAlert(
           },
         },
         {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text: [
+              ...rootCauseLines(rollback.reason, rca, '*'),
+              `<${dashboardUrl(rollback.deploymentId)}|Open in Sentinel>`,
+            ].join('\n'),
+          },
+        },
+        {
           type: 'divider',
         },
       ],
@@ -203,6 +247,86 @@ export async function sendRollbackAlert(
   } catch (err: any) {
     console.error('[notificationService] Failed to send Slack rollback alert:', err.message);
   }
+}
+
+/**
+ * Report a rollback on the pull request that the failing commit came from.
+ * Non-blocking — errors are logged but not thrown.
+ */
+export async function sendRollbackComment(
+  rollback: Rollback,
+  service: Service,
+  targetDeployment: Deployment,
+  rca: DeploymentWithRCA | null
+): Promise<void> {
+  if (!rca?.commit) return;
+  const body = [
+    `### ${rollbackTitle(rollback)}: ${service.name}`,
+    '',
+    `**Failing commit:** ${shortSha(rca)}`,
+    `**Rollback target:** deployment from ${targetDeployment.startedAt} on \`${targetDeployment.branch}\``,
+    ...rootCauseLines(rollback.reason, rca, '**'),
+    '',
+    `[Open in Sentinel](${dashboardUrl(rollback.deploymentId)})`,
+  ].join('  \n');
+  await sendComment(service, rca.commit.sha, body);
+}
+
+async function sendComment(service: Service, sha: string, body: string): Promise<void> {
+  if (!process.env.GITHUB_TOKEN) {
+    console.log('[notificationService] GITHUB_TOKEN not configured. Skipping pull request comment.');
+    return;
+  }
+  try {
+    const posted = await commentOnPullRequest(service.repoUrl, sha, body);
+    console.log(`[notificationService] ${posted ? 'Commented on the pull request' : 'No pull request'} for ${sha}`);
+  } catch (err: any) {
+    console.error('[notificationService] Failed to comment on the pull request:', err.message);
+  }
+}
+
+/**
+ * Tell every channel that a service is failing and cannot be rolled back.
+ * Non-blocking — errors are logged but not thrown.
+ */
+export async function sendInterventionAlert(
+  service: Service,
+  failing: Deployment,
+  reason: string,
+  rca: DeploymentWithRCA | null
+): Promise<void> {
+  const title = `⚠️ Manual intervention required: ${service.name}`;
+  const explanation = 'There is no safe earlier deployment to roll back to.';
+  const url = dashboardUrl(failing.id);
+
+  const slack = async () => {
+    if (!slackClient) return;
+    try {
+      const text = [`*${title}*`, explanation, ...rootCauseLines(reason, rca, '*'), `<${url}|Open in Sentinel>`];
+      await slackClient.send({
+        text: title,
+        blocks: [{ type: 'section', text: { type: 'mrkdwn', text: text.join('\n') } }],
+      });
+    } catch (err: any) {
+      console.error('[notificationService] Failed to send Slack intervention alert:', err.message);
+    }
+  };
+
+  await Promise.all([
+    slack(),
+    process.env.ALERT_EMAIL
+      ? sendEmailAlert(
+          title,
+          `<h1>${escapeHtml(title)}</h1><p>${explanation}</p>${rootCauseHtml(reason, rca)}<p><a href="${url}">Open in Sentinel</a></p>`,
+          process.env.ALERT_EMAIL
+        )
+      : undefined,
+    rca?.commit
+      ? sendComment(service, rca.commit.sha, [
+          `### ${title}`, '', explanation, ...rootCauseLines(reason, rca, '**'), '', `[Open in Sentinel](${url})`,
+        ].join('  \n'))
+      : undefined,
+  ]);
 }
 
 // ─── Email Functions ──────────────────────────────────────────────────────────
@@ -337,6 +461,19 @@ export async function sendDeploymentFailureEmail(
   );
 }
 
+/** Reason and root cause as HTML. Log messages are untrusted, so escape everything. */
+function rootCauseHtml(reason: string | undefined, rca: DeploymentWithRCA | null): string {
+  const cause = rootCause(rca);
+  const files = relatedFiles(rca);
+  const action = rca && summarizeRCA(rca).suggestedAction;
+  return [
+    reason && `<p><strong>Reason:</strong> ${escapeHtml(reason)}</p>`,
+    cause && `<p><strong>Root cause:</strong> <code>${escapeHtml(cause)}</code></p>`,
+    files.length > 0 && `<p><strong>Related files:</strong> ${files.map(escapeHtml).join(', ')}</p>`,
+    action && `<p><strong>Suggested action:</strong> ${escapeHtml(action)}</p>`,
+  ].filter(Boolean).join('');
+}
+
 /**
  * Send a rollback email reporting whether GitHub accepted it.
  * Convenience wrapper around sendEmailAlert.
@@ -350,7 +487,8 @@ export async function sendRollbackEmail(
   rollback: Rollback,
   service: Service,
   targetDeployment: Deployment,
-  to: string
+  to: string,
+  rca: DeploymentWithRCA | null = null
 ): Promise<void> {
   const statusUrl = `${process.env.SENTINEL_BASE_URL || 'http://localhost:3000'}/deployments/${targetDeployment.id}`;
 
@@ -401,6 +539,8 @@ export async function sendRollbackEmail(
               </tr>
             </table>
           </div>
+
+          ${rootCauseHtml(rollback.reason, rca)}
 
           <div class="actions">
             <a href="${statusUrl}" class="btn">View Deployment Status</a>

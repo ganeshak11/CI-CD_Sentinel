@@ -3,11 +3,14 @@ import { getChangedFiles } from './github.service';
 import * as notificationService from './notificationService';
 import { fetchLogs } from './logFetchJob';
 import { analyzeLog } from './rcaService';
+import { assessDeployment } from './riskService';
+import { rollbackOnCriticalErrors } from './rollbackService';
 import {
   CreateDeploymentInput,
   CreateCommitInput,
   Deployment,
   DeploymentConclusion,
+  RcaStatus,
   Service,
 } from '../types/deployment.types';
 
@@ -165,65 +168,88 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
   console.log(`[webhookService] Linking commit ${commitSha} to deployment(s) for run ${workflowRunId}...`);
   await graphService.createCommit(commitInput, workflowRunId);
 
-  // ─── V2: RCA Pipeline (non-blocking on failure) ─────────────────────────────
+  // ─── V2: analysis (never delays or fails the webhook response) ──────────────
   if (conclusionRaw === 'failure') {
-    // Fire-and-forget: errors are caught and logged, never propagated
-    (async () => {
-      try {
-        console.log(`[webhookService] Failure detected — starting RCA pipeline for run ${workflowRunId}`);
-
-        // Step 1: Fetch logs from GitHub Actions
-        let logText = '';
-        try {
-          logText = await fetchLogs(repoFullName, workflowRunId);
-          console.log(`[webhookService] Logs fetched successfully for run ${workflowRunId}`);
-        } catch (logErr: any) {
-          console.error(`[webhookService] Log fetch failed (non-fatal): ${logErr.message}`);
-          // Continue — RCA can still detect patterns if we have partial logs
-        }
-
-        // Step 2: Run RCA analysis on log text
-        if (logText) {
-          const patterns = analyzeLog(logText);
-          console.log(`[webhookService] RCA found ${patterns.length} error pattern(s) for run ${workflowRunId}`);
-
-          // Step 3: Store them on the deployments of THIS run (a newer one may exist by now)
-          for (const deployment of deployments) {
-            try {
-              await graphService.replaceErrorPatterns(deployment.id, patterns);
-            } catch (patternErr: any) {
-              console.error(`[webhookService] Failed to store error patterns: ${patternErr.message}`);
-            }
-          }
-        }
-
-        // Step 4: Record changed files from the commit
-        try {
-          const changedFiles = await getChangedFiles(repoFullName, commitSha);
-          for (const file of changedFiles) {
-            try {
-              await graphService.createFileChange(commitSha, file.path, file.changeType);
-            } catch (fileErr: any) {
-              console.error(`[webhookService] Failed to create file change node: ${fileErr.message}`);
-            }
-          }
-          console.log(`[webhookService] Recorded ${changedFiles.length} file change(s) for commit ${commitSha}`);
-        } catch (filesErr: any) {
-          console.error(`[webhookService] Failed to fetch changed files (non-fatal): ${filesErr.message}`);
-        }
-      } catch (rcaErr: any) {
-        console.error(`[webhookService] RCA pipeline error (non-fatal): ${rcaErr.message}`);
-      }
-    })();
+    await setRcaStatus(deployments, 'pending');
   } else if (conclusionRaw === 'success') {
     // A re-run that passes makes the errors of its failed attempt obsolete
+    await setRcaStatus(deployments, null);
     for (const deployment of deployments) {
       graphService.replaceErrorPatterns(deployment.id, []).catch((err) => {
         console.error(`[webhookService] Failed to clear error patterns: ${err.message}`);
       });
     }
   }
+  analyzeRun(repoFullName, commitSha, deployments, conclusionRaw === 'failure').catch((err) => {
+    console.error(`[webhookService] Analysis error (non-fatal): ${err.message}`);
+  });
 
   const matchedNames = matchedServices.map((s) => s.name).join(', ');
   return { message: `Successfully registered deployment for services: [${matchedNames}]` };
+}
+
+async function setRcaStatus(deployments: Deployment[], rcaStatus: RcaStatus | null) {
+  for (const { id } of deployments) {
+    try {
+      await graphService.updateDeployment(id, { rcaStatus });
+    } catch (err: any) {
+      console.error(`[webhookService] Failed to set RCA status: ${err.message}`);
+    }
+  }
+}
+
+/** Record the changed files, score the risk and, for a failed run, find the cause. */
+async function analyzeRun(
+  repoFullName: string,
+  commitSha: string,
+  deployments: Deployment[],
+  failed: boolean
+): Promise<void> {
+  const [files, logText] = await Promise.all([
+    getChangedFiles(repoFullName, commitSha).catch(() => null), // already logged
+    failed
+      ? fetchLogs(repoFullName, deployments[0].workflowRunId).catch((err) => {
+          console.error(`[webhookService] Log fetch failed (non-fatal): ${err.message}`);
+          return null;
+        })
+      : null,
+  ]);
+
+  for (const file of files ?? []) {
+    try {
+      await graphService.createFileChange(commitSha, file.path, file.changeType, {
+        additions: file.additions,
+        deletions: file.deletions,
+      });
+    } catch (err: any) {
+      console.error(`[webhookService] Failed to create file change node: ${err.message}`);
+    }
+  }
+
+  const patterns = logText ? analyzeLog(logText, (files ?? []).map((file) => file.path)) : [];
+  if (failed) {
+    console.log(`[webhookService] RCA found ${patterns.length} error pattern(s) for commit ${commitSha}`);
+  }
+
+  // Deployments of THIS run; a newer one may exist by now
+  for (const deployment of deployments) {
+    if (failed) {
+      try {
+        if (logText) await graphService.replaceErrorPatterns(deployment.id, patterns);
+        await setRcaStatus([deployment], logText ? 'complete' : 'unavailable');
+      } catch (err: any) {
+        console.error(`[webhookService] Failed to store error patterns: ${err.message}`);
+        await setRcaStatus([deployment], 'unavailable');
+      }
+    }
+    // Without the file list a score would look low for the wrong reason
+    if (files) {
+      try {
+        await assessDeployment(deployment, files);
+      } catch (err: any) {
+        console.error(`[webhookService] Failed to score risk: ${err.message}`);
+      }
+    }
+    if (failed) await rollbackOnCriticalErrors(deployment, patterns);
+  }
 }

@@ -69,11 +69,14 @@ export const OOM_KILL: PatternDefinition = {
   severity: 'critical',
   exactPhrases: [
     'Out of memory',
+    'heap out of memory',
+    'OOMKilled',
     'Killed',
     'exit code 137',
   ],
   regexPatterns: [
     /Out of memory/i,
+    /OOMKilled/i,
     /\bKilled\b/,
     /exit code 137/i,
   ],

@@ -1,6 +1,7 @@
 jest.mock('./graphService');
 jest.mock('./notificationService');
 jest.mock('./logFetchJob');
+jest.mock('./redisClient', () => ({ redis: {} }));
 jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn() } }));
 
 import axios from 'axios';
@@ -38,13 +39,14 @@ describe('handleWorkflowRun', () => {
       ...input, id: `dep-${input.workflowRunId}`, completedAt: input.completedAt ?? null, duration: 300,
     }));
     graph.replaceErrorPatterns.mockResolvedValue();
+    graph.getRiskHistory.mockResolvedValue({ deployments: 0, recentFailure: false, fragileFiles: [] });
     notify.sendDeploymentAlert.mockResolvedValue();
     notify.sendDeploymentFailureEmail.mockResolvedValue();
     logs.mockResolvedValue('Error: Cannot find module "x"');
     (axios.get as jest.Mock).mockResolvedValue({
       data: {
         files: [
-          { filename: 'new.ts', status: 'added' },
+          { filename: 'new.ts', status: 'added', additions: 3, deletions: 1 },
           { filename: 'old.ts', status: 'removed' },
           { filename: 'moved.ts', status: 'renamed' },
         ],
@@ -68,9 +70,9 @@ describe('handleWorkflowRun', () => {
     await settle();
 
     expect(graph.createFileChange.mock.calls).toEqual([
-      ['sha-1', 'new.ts', 'added'],
-      ['sha-1', 'old.ts', 'deleted'],
-      ['sha-1', 'moved.ts', 'modified'],
+      ['sha-1', 'new.ts', 'added', { additions: 3, deletions: 1 }],
+      ['sha-1', 'old.ts', 'deleted', {}],
+      ['sha-1', 'moved.ts', 'modified', {}],
     ]);
   });
 
@@ -90,5 +92,34 @@ describe('handleWorkflowRun', () => {
     expect(graph.replaceErrorPatterns).toHaveBeenCalledWith('dep-42', []);
     expect(logs).not.toHaveBeenCalled();
     expect(notify.sendDeploymentAlert).not.toHaveBeenCalled();
+  });
+
+  const statuses = () =>
+    graph.updateDeployment.mock.calls.filter(([, p]) => 'rcaStatus' in p).map(([, p]) => p.rcaStatus);
+
+  it('tracks the RCA status', async () => {
+    await handleWorkflowRun(payload('failure'));
+    expect(statuses()).toEqual(['pending']);
+    await settle();
+    expect(statuses()).toEqual(['pending', 'complete']);
+
+    graph.updateDeployment.mockClear();
+    logs.mockRejectedValue(new Error('404'));
+    await handleWorkflowRun(payload('failure'));
+    await settle();
+    expect(statuses()).toEqual(['pending', 'unavailable']);
+  });
+
+  it('scores the risk of successful deployments too, but not without the file list', async () => {
+    await handleWorkflowRun(payload('success'));
+    await settle();
+    const risk = ['dep-42', expect.objectContaining({ riskLevel: 'low', riskMethod: 'heuristic' })];
+    expect(graph.updateDeployment.mock.calls).toContainEqual(risk);
+
+    graph.updateDeployment.mockClear();
+    (axios.get as jest.Mock).mockRejectedValue(new Error('rate limit'));
+    await handleWorkflowRun(payload('success'));
+    await settle();
+    expect(graph.updateDeployment.mock.calls).not.toContainEqual(risk);
   });
 });

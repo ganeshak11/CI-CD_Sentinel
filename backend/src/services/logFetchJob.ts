@@ -20,12 +20,17 @@ const BASE_DELAY_MS = 2000; // 2 seconds
 const LOG_LINES_LIMIT = 500;
 const LOG_TTL_SECONDS = 3600; // 1 hour
 
+// Guardrails against running out of memory on huge logs
+const MAX_ENTRY_BYTES = 5 * 1024 * 1024;
+const MAX_LINES_PER_FILE = 10000;
+const MAX_JOB_MS = 60 * 1000;
+
 /**
  * Fetch workflow run logs from GitHub, extract from ZIP, cache in Redis.
  *
  * @param repoFullName — org/repo format (e.g. "ganeshak11/CI-CD_Sentinel")
  * @param workflowRunId — GitHub workflow run ID
- * @returns The concatenated log text (last 500 lines)
+ * @returns The log text for analysis; only its last 500 lines are cached
  * @throws Error if all retries are exhausted
  */
 export async function fetchLogs(
@@ -41,6 +46,7 @@ export async function fetchLogs(
   const url = `https://api.github.com/repos/${repoFullName}/actions/runs/${workflowRunId}/logs`;
 
   let lastError: Error | null = null;
+  const deadline = Date.now() + MAX_JOB_MS;
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
@@ -56,7 +62,7 @@ export async function fetchLogs(
           'User-Agent': 'CI-CD-Sentinel-Backend',
         },
         responseType: 'arraybuffer',
-        timeout: 30000, // 30 second timeout
+        timeout: Math.min(30000, Math.max(deadline - Date.now(), 1)),
         maxRedirects: 5,
       });
 
@@ -76,7 +82,7 @@ export async function fetchLogs(
         `[logFetchJob] Cached ${trimmedLines.length} log lines for run ${workflowRunId} (TTL ${LOG_TTL_SECONDS}s)`
       );
 
-      return trimmedText;
+      return logText;
     } catch (err: any) {
       lastError = err;
       console.warn(
@@ -86,31 +92,38 @@ export async function fetchLogs(
       if (attempt < MAX_RETRIES) {
         const delay = BASE_DELAY_MS * Math.pow(2, attempt - 1);
         console.log(`[logFetchJob] Retrying in ${delay}ms...`);
+        if (Date.now() + delay >= deadline) break;
         await sleep(delay);
       }
     }
   }
 
   throw new Error(
-    `[logFetchJob] Failed to fetch logs after ${MAX_RETRIES} attempts: ${lastError?.message}`
+    `[logFetchJob] Failed to fetch logs for run ${workflowRunId}: ${lastError?.message}`
   );
 }
 
 /**
  * Extract and concatenate all .txt log files from a ZIP buffer.
  */
-function extractLogsFromZip(zipBuffer: Buffer): string {
+export function extractLogsFromZip(zipBuffer: Buffer): string {
   const zip = new AdmZip(zipBuffer);
-  const entries = zip.getEntries();
+  const all = zip.getEntries().filter((e) => !e.isDirectory && e.entryName.endsWith('.txt'));
+  // GitHub ships each job twice: whole at the top level, and split by step in a
+  // folder. Reading both would count every error twice.
+  const jobs = all.filter((e) => !e.entryName.includes('/'));
+  const entries = jobs.length ? jobs : all;
 
   const logTexts: string[] = [];
 
   for (const entry of entries) {
-    // Only process .txt files (GitHub Actions log files)
-    if (!entry.isDirectory && entry.entryName.endsWith('.txt')) {
-      const content = entry.getData().toString('utf-8');
-      logTexts.push(content);
+    if (entry.header.size > MAX_ENTRY_BYTES) {
+      console.warn(`[logFetchJob] Skipping ${entry.entryName}: larger than 5 MB`);
+      continue;
     }
+    // A job's failure is at its end, so keep the last lines
+    const lines = entry.getData().toString('utf-8').split('\n');
+    logTexts.push(lines.slice(-MAX_LINES_PER_FILE).join('\n'));
   }
 
   if (logTexts.length === 0) {

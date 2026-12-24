@@ -7,6 +7,7 @@
  * GET /api/deployments/:id       — single deployment + commit detail
  * GET /api/deployments/:id/rca   — deployment RCA analysis (V2)
  * GET /api/deployments/:id/logs  — cached workflow run logs (V2)
+ * GET /api/deployments/:id/compare/:prevId   — side-by-side comparison (V2)
  * GET /api/deployments/:id/rollback-preview — rollback target, dependents, risk (V2)
  * POST /api/deployments/:id/rollback        — trigger manual rollback (V2)
  * POST /api/deployments/:id/redeploy        — re-run the same deployment (V2)
@@ -16,17 +17,20 @@ import { Router, Response } from 'express';
 import { getDeployments, getDeploymentById, getDeploymentWithRCA } from '../services/graphService';
 import { getCachedLogs } from '../services/logFetchJob';
 import * as rollbackService from '../services/rollbackService';
+import { compareDeployments } from '../services/compareService';
+import { summarizeRCA } from '../services/rcaService';
 
 const router = Router();
 
-// GET /api/deployments?serviceId=xxx&limit=50&offset=0
+// GET /api/deployments?serviceId=xxx&limit=50&offset=0&failed=true
 router.get('/', async (req, res) => {
   try {
-    const { serviceId, limit, offset } = req.query;
+    const { serviceId, limit, offset, failed } = req.query;
     const deployments = await getDeployments(
       serviceId as string | undefined,
       limit ? parseInt(limit as string) : 50,
-      offset ? parseInt(offset as string) : 0
+      offset ? parseInt(offset as string) : 0,
+      failed === 'true'
     );
     res.json({ data: deployments, count: deployments.length });
   } catch (err) {
@@ -56,7 +60,7 @@ router.get('/:id/rca', async (req, res) => {
     if (!result) {
       return res.status(404).json({ error: 'Deployment not found' });
     }
-    res.json({ data: result });
+    res.json({ data: { ...result, summary: summarizeRCA(result) } });
   } catch (err) {
     console.error('[deployment.routes] GET /deployments/:id/rca error:', err);
     res.status(500).json({ error: 'Failed to fetch RCA data' });
@@ -99,6 +103,15 @@ function sendRollbackError(res: Response, action: string, err: unknown) {
   console.error(`[deployment.routes] ${action} error:`, err);
   return res.status(500).json({ error: `Failed to ${action}` });
 }
+
+// GET /api/deployments/:id/compare/:prevId — V2. prevId may be 'last-working'
+router.get('/:id/compare/:prevId', async (req, res) => {
+  try {
+    res.json({ data: await compareDeployments(req.params.id, req.params.prevId) });
+  } catch (err) {
+    sendRollbackError(res, 'compare deployments', err);
+  }
+});
 
 // GET /api/deployments/:id/rollback-preview — V2: target, dependents, risk
 router.get('/:id/rollback-preview', async (req, res) => {

@@ -11,6 +11,8 @@ export interface Service {
   pathFilter: string;         // glob pattern for monorepo support, empty string = match all
   rollbackStrategy: RollbackStrategy;
   createdAt: string;          // ISO timestamp
+  /** Set while a deployment needs rolling back but has no safe target. */
+  interventionDeploymentId?: string | null;
 }
 
 export interface CreateServiceInput {
@@ -67,7 +69,17 @@ export interface Deployment {
   completedAt: string | null;
   duration: number | null; // seconds
   serviceId: string;
+  /** Only set for failed runs. */
+  rcaStatus?: RcaStatus | null;
+  riskScore?: number;      // 0.0–1.0
+  riskLevel?: RiskLevel;
+  riskMethod?: 'heuristic' | 'graph-enhanced';
+  riskFactors?: string[];
+  rolledBackAt?: string | null;
 }
+
+export type RcaStatus = 'pending' | 'complete' | 'unavailable';
+export type RiskLevel = 'low' | 'medium' | 'high';
 
 export interface CreateDeploymentInput {
   workflowRunId: number;
@@ -104,7 +116,7 @@ export interface CreateCommitInput {
 
 // ─── HealthCheck ─────────────────────────────────────────────────────────────
 
-export type HealthStatus = 'healthy' | 'unhealthy' | 'unknown';
+export type HealthStatus = 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
 
 export interface HealthCheck {
   id: string;
@@ -133,11 +145,17 @@ export interface ErrorPattern {
   severity: 'critical' | 'warning' | 'info';
   confidence: number;
   detectedAt: string;
+  /** How many log lines matched. */
+  count?: number;
+  /** Files changed by this deployment that the log mentions next to the error. */
+  relatedFiles?: string[];
 }
 
 export interface File {
   path: string;
   changeType: 'added' | 'modified' | 'deleted';
+  additions?: number;
+  deletions?: number;
 }
 
 export interface Rollback {
@@ -148,6 +166,7 @@ export interface Rollback {
   strategy: 'rerun' | 'workflow_dispatch';
   targetDeploymentId: string;  // the healthy deployment being restored
   status: 'pending' | 'triggered' | 'failed';
+  reason?: string;
 }
 
 // ─── Query results ───────────────────────────────────────────────────────────

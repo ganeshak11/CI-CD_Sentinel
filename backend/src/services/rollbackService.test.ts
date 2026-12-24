@@ -8,6 +8,8 @@ import * as notificationService from './notificationService';
 import {
   AUTO_ROLLBACK_COOLDOWN_MS,
   getRollbackPreview,
+  rollbackIfDegraded,
+  rollbackOnCriticalErrors,
   triggerAutoRollback,
   triggerManualRollback,
   triggerRedeploy,
@@ -85,6 +87,7 @@ describe('rollbackService', () => {
         trigger: 'automatic',
         strategy: 'rerun',
         status: 'triggered',
+        reason: '3 consecutive health check failures',
       });
     });
 
@@ -95,8 +98,9 @@ describe('rollbackService', () => {
 
       const failed = expect.objectContaining({ status: 'failed' });
       expect(graph.createRollback).toHaveBeenCalledWith(failed);
-      expect(notify.sendRollbackAlert).toHaveBeenCalledWith(failed, expect.anything(), target);
-      expect(notify.sendRollbackEmail).toHaveBeenCalledWith(failed, expect.anything(), target, 'alerts@example.com');
+      expect(notify.sendRollbackAlert).toHaveBeenCalledWith(failed, expect.anything(), target, null);
+      expect(notify.sendRollbackComment).toHaveBeenCalledWith(failed, expect.anything(), target, null);
+      expect(notify.sendRollbackEmail).toHaveBeenCalledWith(failed, expect.anything(), target, 'alerts@example.com', null);
     });
 
     it('does nothing while an earlier rollback blocks it', async () => {
@@ -125,9 +129,80 @@ describe('rollbackService', () => {
       expect(graph.createRollback).not.toHaveBeenCalled();
     });
 
+    it('asks for manual intervention only once when there is no target', async () => {
+      graph.getRollbackTarget.mockResolvedValue(null);
+      graph.setIntervention.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      await triggerAutoRollback('svc-1', AFTER_DEPLOY);
+      await triggerAutoRollback('svc-1', AFTER_DEPLOY);
+      expect(graph.setIntervention).toHaveBeenCalledWith('svc-1', 'dep-bad');
+      expect(notify.sendInterventionAlert).toHaveBeenCalledTimes(1);
+    });
+
     it('never throws into the health worker', async () => {
       graph.getServiceById.mockRejectedValue(new Error('db down'));
       await expect(triggerAutoRollback('svc-1', AFTER_DEPLOY)).resolves.toBe(false);
+    });
+  });
+
+  describe('rollbackIfDegraded', () => {
+    const degraded = {
+      total: 6, healthy: 0, statusBefore: 'healthy' as const,
+      firstAt: '2026-01-02T00:01:00.000Z', lastAt: '2026-01-02T00:06:00.000Z',
+    };
+
+    it('rolls back after 5 degraded minutes since the deployment', async () => {
+      graph.getHealthSince.mockResolvedValue(degraded);
+      await expect(rollbackIfDegraded('svc-1')).resolves.toBe(true);
+      expect(graph.createRollback).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: expect.stringContaining('Degraded') })
+      );
+    });
+
+    it.each([
+      ['too short', { lastAt: '2026-01-02T00:05:59.000Z' }],
+      ['healthy at some point since', { healthy: 1 }],
+      ['already slow before the deployment', { statusBefore: 'degraded' as const }],
+      ['no earlier health data', { statusBefore: null }],
+    ])('does nothing when %s', async (_name, over) => {
+      graph.getHealthSince.mockResolvedValue({ ...degraded, ...over });
+      await expect(rollbackIfDegraded('svc-1')).resolves.toBe(false);
+      expect(post).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('rollbackOnCriticalErrors', () => {
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const failed = { ...failing, conclusion: 'failure' as const, completedAt: minutesAgo(2) };
+    const errors = [{ severity: 'critical' as const, count: 11 }];
+    const health = (status: 'healthy' | 'unhealthy', checkedAt: string) =>
+      graph.getServiceById.mockResolvedValue({
+        ...service, latestDeployment: null,
+        latestHealth: { id: 'h', serviceId: 'svc-1', status, statusCode: 500, responseTimeMs: 1, error: null, checkedAt },
+      });
+    beforeEach(() => {
+      graph.getCurrentDeployment.mockResolvedValue(failed);
+      health('unhealthy', minutesAgo(1));
+    });
+
+    it('rolls back when the service is also unhealthy', async () => {
+      await expect(rollbackOnCriticalErrors(failed, errors)).resolves.toBe(true);
+    });
+
+    it('needs more than 10 critical errors', async () => {
+      const few = [{ severity: 'critical' as const, count: 10 }, { severity: 'warning' as const, count: 50 }];
+      await expect(rollbackOnCriticalErrors(failed, few)).resolves.toBe(false);
+    });
+
+    it('leaves a healthy service alone, and ignores checks from before the deployment', async () => {
+      health('healthy', minutesAgo(1));
+      await expect(rollbackOnCriticalErrors(failed, errors)).resolves.toBe(false);
+      health('unhealthy', minutesAgo(3));
+      await expect(rollbackOnCriticalErrors(failed, errors)).resolves.toBe(false);
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it('ignores a deployment that finished more than 5 minutes ago', async () => {
+      await expect(rollbackOnCriticalErrors({ ...failed, completedAt: minutesAgo(6) }, errors)).resolves.toBe(false);
     });
   });
 
