@@ -1,5 +1,7 @@
 import {
+  DeploymentComparison,
   DeploymentLogs,
+  DeploymentSummary,
   RCAResult,
   RedeployResult,
   Rollback,
@@ -95,6 +97,16 @@ async function deploymentRequest<T>(path: string, method: "GET" | "POST" = "GET"
 
 export function getDeploymentRCA(id: string) {
   return deploymentRequest<RCAResult>(`${id}/rca`);
+}
+
+/** Newest failed or timed out deployments of all services. */
+export function getRecentFailures(limit = 5) {
+  return deploymentRequest<DeploymentSummary[]>(`?failed=true&limit=${limit}`);
+}
+
+/** Compare with another deployment, by default the last working one. */
+export function compareDeployments(id: string, previousId = "last-working") {
+  return deploymentRequest<DeploymentComparison>(`${id}/compare/${previousId}`);
 }
 
 export function getDeploymentLogs(id: string) {

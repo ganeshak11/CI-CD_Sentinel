@@ -1,6 +1,6 @@
 export interface HealthStatus {
   serviceId: string;
-  status: 'healthy' | 'unhealthy' | 'unknown';
+  status: 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
   statusCode: number | null;
   responseTimeMs: number | null;
   error: string | null;
@@ -15,6 +15,10 @@ export interface LatestDeployment {
   branch: string;
   startedAt: string;
   completedAt: string | null;
+  riskScore?: number;
+  riskLevel?: 'low' | 'medium' | 'high';
+  riskMethod?: 'heuristic' | 'graph-enhanced';
+  riskFactors?: string[];
 }
 
 export interface Service {

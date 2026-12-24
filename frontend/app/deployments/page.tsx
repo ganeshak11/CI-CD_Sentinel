@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import { getDeployments } from "@/services/api";
 import { CommitInfo, DeploymentSummary } from "@/types/rca";
+import RiskBadge from "@/components/RiskBadge";
 import { getBadge } from "@/utils/badge";
 
 type DeploymentRow = DeploymentSummary & { commit: CommitInfo | null };
@@ -51,6 +52,7 @@ export default function DeploymentsPage() {
               <th>Status</th>
               <th>Started</th>
               <th>Duration</th>
+              <th>Risk</th>
             </tr>
           </thead>
           <tbody>
@@ -63,9 +65,13 @@ export default function DeploymentsPage() {
                 <td>{deployment.id}</td>
                 <td>{deployment.branch}</td>
                 <td>{deployment.commit?.sha.slice(0, 7) ?? "-"}</td>
-                <td>{getBadge(deployment.conclusion, deployment.status)}</td>
+                <td>
+                  {getBadge(deployment.conclusion, deployment.status)}
+                  {deployment.rolledBackAt && " (rolled back)"}
+                </td>
                 <td>{new Date(deployment.startedAt).toLocaleString()}</td>
                 <td>{deployment.duration == null ? "-" : `${deployment.duration}s`}</td>
+                <td><RiskBadge deployment={deployment} /></td>
               </tr>
             ))}
           </tbody>

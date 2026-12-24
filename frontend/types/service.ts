@@ -10,4 +10,5 @@ export interface Service {
   createdAt: string;
   latestDeployment?: LatestDeployment | null;
   latestHealth?: HealthStatus | null;
+  interventionDeploymentId?: string | null;
 }
