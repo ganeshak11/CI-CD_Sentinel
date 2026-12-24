@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Navbar from "@/components/Navbar";
+import LogViewer from "@/components/LogViewer";
 import { getDeploymentRCA, getServices } from "@/services/api";
 import { RCAResult, Severity } from "@/types/rca";
 import { Service } from "@/types/service";
@@ -84,7 +85,7 @@ export default function DeploymentDetail() {
             {rca.changedFiles.length === 0 ? (
               <p>No changed files recorded.</p>
             ) : (
-              <ul>
+              <ul style={{ paddingLeft: 24 }}>
                 {rca.changedFiles.map((file) => (
                   <li key={file.path}>
                     <strong>{file.changeType}</strong> {file.path}
@@ -101,6 +102,7 @@ export default function DeploymentDetail() {
                 <p>{new Date(rca.commit.timestamp).toLocaleString()}</p>
               </div>
             )}
+<LogViewer deploymentId={id} />
           </>
         )}
       </div>
