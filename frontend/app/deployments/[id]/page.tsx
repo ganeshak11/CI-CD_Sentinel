@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import LogViewer from "@/components/LogViewer";
+import RollbackConsole from "@/components/RollbackConsole";
 import { getDeploymentRCA, getServices } from "@/services/api";
 import { RCAResult, Severity } from "@/types/rca";
 import { Service } from "@/types/service";
@@ -103,6 +104,7 @@ export default function DeploymentDetail() {
               </div>
             )}
 <LogViewer deploymentId={id} />
+<RollbackConsole deploymentId={id} />
           </>
         )}
       </div>
