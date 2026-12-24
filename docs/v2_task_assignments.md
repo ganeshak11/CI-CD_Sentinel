@@ -175,7 +175,7 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
 ## PHASE 2B — 🟠 Abdul (Rollback Engine + Notifications)
 
 **Branch:** `feature/v2-rollback-notifications`
-**Status:** ✅ Code complete — in PR #18, not yet merged to `dev`. Manual testing pending ([test plan](./v2_test_plan.md)).
+**Status:** ✅ Code complete — merged to `dev` in PR #18. Manual testing pending ([test plan](./v2_test_plan.md)).
 
 ### Why Abdul is Phase 2 (not Phase 1)
 Abdul needs `graphService.createRollback()` and `graphService.getLastHealthyDeployment()` from Ganesh's Phase 1. The Notification service also needs to know which deployment triggered a rollback — that data model comes from Ganesh too.
@@ -235,34 +235,34 @@ The rollback engine and notification service are **independent** of Chinmay's RC
 ## PHASE 3 — 🟣 Varsha (Frontend Intelligence)
 
 **Branch:** `feature/v2-frontend-intelligence`
-**Status:** ⚪ Not started. The RCA and log APIs are on `dev`; the rollback APIs arrive with PR #18.
+**Status:** ✅ Code complete — merged in PR #19. Manual testing pending ([test plan](./v2_test_plan.md)).
 
 ### Tasks
 
-- [ ] **New API Client methods** — add to `frontend/services/api.ts`:
+- [x] **New API Client methods** — add to `frontend/services/api.ts`:
   - `getDeploymentRCA(id)` → `GET /api/deployments/:id/rca`
   - `getDeploymentLogs(id)` → `GET /api/deployments/:id/logs`
   - `getRollbackPreview(id)` → `GET /api/deployments/:id/rollback-preview`
   - `triggerRollback(id)` → `POST /api/deployments/:id/rollback`
   - `triggerRedeploy(id)` → `POST /api/deployments/:id/redeploy`
 
-- [ ] **Update Frontend Types** — add to `frontend/types/`:
+- [x] **Update Frontend Types** — add to `frontend/types/`:
   - `ErrorPattern`, `RCAResult`, `RollbackPreview` interfaces matching backend responses
 
-- [ ] **Deployment Detail Page** — create `frontend/app/deployments/[id]/page.tsx`:
+- [x] **Deployment Detail Page** — create `frontend/app/deployments/[id]/page.tsx`:
   - Fetch `GET /api/deployments/:id/rca` on load
   - **Deployment Summary card**: service name, branch, commit SHA, status badge, duration
   - **Error Patterns section**: each pattern as a card — type badge (color-coded by severity), confidence bar (0–100%), raw log message snippet
   - **Changed Files list**: each file with `added` / `modified` / `deleted` label
   - **Commit card**: SHA (first 7 chars), author, message, timestamp
 
-- [ ] **Log Viewer Panel** (within Deployment Detail page):
+- [x] **Log Viewer Panel** (within Deployment Detail page):
   - Fetch `GET /api/deployments/:id/logs`
   - Render in a scrollable dark terminal-style `<pre>` block (max height, overflow scroll)
   - Highlight lines matching error keywords in red / yellow
   - "Copy Logs" button
 
-- [ ] **Rollback Console Panel** (within Deployment Detail page):
+- [x] **Rollback Console Panel** (within Deployment Detail page):
   - **"Preview Rollback" button** → `GET /api/deployments/:id/rollback-preview` → opens a modal showing:
     - Target deployment (SHA, date, status)
     - Affected dependent services (from `DEPENDS_ON`)
@@ -270,7 +270,7 @@ The rollback engine and notification service are **independent** of Chinmay's RC
   - **"Confirm Rollback" button** (inside modal) → `POST /api/deployments/:id/rollback` → success/error toast
   - **"Redeploy Same Commit" button** → `POST /api/deployments/:id/redeploy`
 
-- [ ] **Upgrade Main Dashboard** (`frontend/app/page.tsx`):
+- [x] **Upgrade Main Dashboard** (`frontend/app/page.tsx`):
   - Service cards: add time-since-last-deploy, conclusion badge on last deployment
   - "Recent Failures" section below grid: last 5 failed deployments across all services, each linking to `/deployments/:id`
   - Clicking a service card navigates to `/services/:id` (stub page is fine)

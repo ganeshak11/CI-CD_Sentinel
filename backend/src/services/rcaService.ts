@@ -126,11 +126,16 @@ export interface RCASummary {
   suggestedAction: string | null;
 }
 
-/** Condense an RCA into one recommendation, based on the most serious error. */
-export function summarizeRCA(rca: DeploymentWithRCA): RCASummary {
-  const top = [...rca.errorPatterns].sort(
+/** The error to act on: the most severe one, then the most certain. */
+export function mainError(errors: ErrorPattern[]): ErrorPattern | undefined {
+  return [...errors].sort(
     (a, b) => severityRank(b.severity) - severityRank(a.severity) || b.confidence - a.confidence
   )[0];
+}
+
+/** Condense an RCA into one recommendation, based on the most serious error. */
+export function summarizeRCA(rca: DeploymentWithRCA): RCASummary {
+  const top = mainError(rca.errorPatterns);
   // Deployments analyzed before rcaStatus existed have errors but no status
   const status = rca.deployment.rcaStatus ?? (top ? 'complete' : null);
   if (!top) return { status, confidence: null, recommendation: null, suggestedAction: null };

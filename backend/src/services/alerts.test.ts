@@ -52,6 +52,12 @@ it('comments on the merged pull request, with log text safely quoted', async () 
   expect(body).toContain('src/db.ts');
 });
 
+it('names the most serious error as the root cause', async () => {
+  const oom = { type: 'oom_kill', severity: 'critical', confidence: 0.6, message: 'heap out of memory' };
+  await sendRollbackComment(rollback, service, target, { ...rca, errorPatterns: [...rca.errorPatterns, oom] });
+  expect(post.mock.calls[0][1].body).toContain('**Root cause:** `heap out of memory (1x)`');
+});
+
 it('does not comment without a pull request, and survives GitHub errors', async () => {
   get.mockResolvedValue({ data: [] });
   await sendRollbackComment(rollback, service, target, rca);

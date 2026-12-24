@@ -93,8 +93,6 @@ Follow [v2_phase2b_testing.md](./v2_phase2b_testing.md). In addition:
 
 ## 6. Frontend (Phase 3)
 
-Run once `feature/v2-frontend-intelligence` is merged.
-
 | # | Do | Expect |
 |---|---|---|
 | 6.1 | Open `/deployments` and click a failed deployment | Correct status in the list; the detail page shows summary, error patterns, changed files and commit |
@@ -103,6 +101,16 @@ Run once `feature/v2-frontend-intelligence` is merged.
 | 6.4 | Confirm the rollback | Success toast; an error toast if the API returns 404, 409 or 502 |
 | 6.5 | Click "Redeploy Same Commit" | The same run restarts on GitHub |
 | 6.6 | Open the dashboard | Time since last deploy, conclusion badge, and up to 5 recent failures linking to their detail pages |
+
+## 6b. Risk, Comparison and Pull Request Alerts
+
+| # | Do | Expect |
+|---|---|---|
+| 6.7 | Push any commit | The deployment shows a risk score labelled `heuristic`; `graph-enhanced` from 10 earlier deployments on |
+| 6.8 | Open "Compare with the last working deployment" on a failed one | Git diff, health of both, new errors, and files mentioned in the errors marked |
+| 6.9 | Roll back a deployment whose commit came from a pull request | A comment with reason and root cause on that pull request |
+| 6.10 | Let a service with no earlier successful deployment fail 3 checks | One "Manual intervention required" alert per channel and a warning on the dashboard, both gone once healthy |
+| 6.11 | Make `/health` take 600 ms right after a deployment | 🟡 Degraded, then a rollback after about 5 minutes |
 
 ## 7. Full Flow
 

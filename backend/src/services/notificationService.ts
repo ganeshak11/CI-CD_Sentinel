@@ -12,7 +12,7 @@ import { IncomingWebhook } from '@slack/webhook';
 import nodemailer from 'nodemailer';
 import { Deployment, DeploymentWithRCA, Rollback, Service } from '../types/deployment.types';
 import { commentOnPullRequest } from './github.service';
-import { summarizeRCA } from './rcaService';
+import { mainError, summarizeRCA } from './rcaService';
 
 // ─── Slack Configuration ──────────────────────────────────────────────────────
 
@@ -136,9 +136,9 @@ const shortSha = (rca: DeploymentWithRCA | null) => rca?.commit?.sha.slice(0, 7)
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The most certain error on one line, without backticks so it fits in code formatting. */
+/** The main error on one line, without backticks so it fits in code formatting. */
 function rootCause(rca: DeploymentWithRCA | null): string | null {
-  const top = rca?.errorPatterns[0];
+  const top = rca && mainError(rca.errorPatterns);
   if (!top) return null;
   return `${top.message.replace(/[`\r\n]+/g, ' ').trim()} (${top.count ?? 1}x)`;
 }
