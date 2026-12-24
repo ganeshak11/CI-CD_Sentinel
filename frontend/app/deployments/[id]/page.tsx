@@ -3,28 +3,27 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import Navbar from "@/components/Navbar";
 import LogViewer from "@/components/LogViewer";
-import RiskBadge from "@/components/RiskBadge";
 import RollbackConsole from "@/components/RollbackConsole";
-import { getDeploymentRCA, getServices } from "@/services/api";
+import { Risk, RiskLevelMark, RunStatus } from "@/components/Status";
+import { getDeploymentRCA, getService } from "@/services/api";
 import { RCAResult, Severity } from "@/types/rca";
-import { Service } from "@/types/service";
-import { getBadge } from "@/utils/badge";
+import { dateTime, duration, errorName, errorText, shortSha, timeAgo } from "@/utils/format";
 
 const REFRESH_MS = 10000;
 
-const card = "border rounded p-4 shadow";
-const severityColor: Record<Severity, string> = {
-  critical: "var(--red)",
-  warning: "var(--yellow)",
-  info: "var(--gray)",
+const SEVERITY: Record<Severity, [string, string]> = {
+  critical: ["bad", "Critical"],
+  warning: ["warn", "Warning"],
+  info: ["off", "Info"],
 };
+
+const CHANGE = { added: "Added", modified: "Modified", deleted: "Deleted" };
 
 export default function DeploymentDetail() {
   const { id } = useParams<{ id: string }>();
   const [rca, setRca] = useState<RCAResult | null>(null);
-  const [serviceName, setServiceName] = useState("Unknown service");
+  const [serviceName, setServiceName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -32,13 +31,11 @@ export default function DeploymentDetail() {
       const result = await getDeploymentRCA(id);
       setRca(result);
       setError(null);
-
-      // The RCA response has only the service id, so look up its name
-      const services: Service[] = await getServices().catch(() => []);
-      const service = services.find((s) => s.id === result.deployment.serviceId);
+      // The RCA response has only the service id
+      const service = await getService(result.deployment.serviceId).catch(() => null);
       if (service) setServiceName(service.name);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load deployment");
+      setError(errorText(err, "Could not load the deployment"));
     }
   }, [id]);
 
@@ -49,107 +46,153 @@ export default function DeploymentDetail() {
     return () => clearInterval(interval);
   }, [load]);
 
+  if (!rca) {
+    return error ? <p className="notice bad" role="alert">{error}</p> : <p className="muted">Loading deployment…</p>;
+  }
+
+  const { deployment, commit, errorPatterns, changedFiles, summary } = rca;
+  const failed = deployment.conclusion === "failure" || deployment.conclusion === "timed_out";
+
   return (
     <>
-      <Navbar />
+      <div className="head">
+        <div>
+          <h1>{commit?.message.split("\n")[0] || deployment.workflowName}</h1>
+          <p>
+            <Link href={`/services/${deployment.serviceId}`}>{serviceName ?? "Service"}</Link>, deployed{" "}
+            {timeAgo(deployment.startedAt)} by {deployment.triggeredBy}
+          </p>
+        </div>
+        {failed && (
+          <Link className="button" href={`/deployments/${id}/compare`}>Compare with last working</Link>
+        )}
+      </div>
 
-      <div className="p-6">
-        <h1 className="text-2xl font-bold mb-4">Deployment Details</h1>
+      {error && <p className="notice bad" role="alert">{error}</p>}
 
-        {error && <p style={{ color: "var(--red)" }}>Error: {error}</p>}
-        {!error && !rca && <p>Loading...</p>}
+      <dl className="panel facts">
+        <div>
+          <dt>Status</dt>
+          <dd><RunStatus run={deployment} /></dd>
+        </div>
+        <div><dt>Commit</dt><dd className="mono">{shortSha(commit?.sha)}</dd></div>
+        <div><dt>Branch</dt><dd>{deployment.branch}</dd></div>
+        <div><dt>Duration</dt><dd>{duration(deployment.duration)}</dd></div>
+        <div><dt>Risk</dt><dd><Risk of={deployment} /></dd></div>
+        {deployment.rolledBackAt && (
+          <div><dt>Rolled back</dt><dd>{dateTime(deployment.rolledBackAt)}</dd></div>
+        )}
+      </dl>
 
-        {rca && (
-          <>
-            <div className={card}>
-              <h2 className="font-bold text-lg">{serviceName}</h2>
-              <p>Branch: {rca.deployment.branch}</p>
-              <p>Commit: {rca.commit?.sha.slice(0, 7) ?? "Not available"}</p>
-              <p>
-                Status: {getBadge(rca.deployment.conclusion, rca.deployment.status)}
-                {rca.deployment.rolledBackAt &&
-                  `, rolled back ${new Date(rca.deployment.rolledBackAt).toLocaleString()}`}
-              </p>
-              <p>
-                Duration:{" "}
-                {rca.deployment.duration == null
-                  ? "Not finished"
-                  : `${rca.deployment.duration} seconds`}
-              </p>
-              <p>Risk: <RiskBadge deployment={rca.deployment} details /></p>
-              <p>
-                <Link href={`/deployments/${id}/compare`}>Compare with the last working deployment</Link>
-              </p>
-            </div>
+      <div className="columns">
+        <div className="stackwrap">
+          {summary.recommendation && (
+            <section className="panel body advice">
+              <h2>{deployment.rolledBackAt
+                  ? "Rolled back, now fix the cause"
+                  : summary.recommendation === "rollback"
+                    ? "Roll back this deployment"
+                    : "Fix and redeploy"}</h2>
+              <p>{summary.suggestedAction}</p>
+              <p className="muted small">Based on the most serious error, {summary.confidence}% confidence.</p>
+            </section>
+          )}
 
-            {rca.summary.recommendation && (
-              <div className={card}>
-                <h2 className="font-bold text-lg">
-                  Recommendation: {rca.summary.recommendation === "rollback" ? "Roll back" : "Fix and redeploy"}
-                </h2>
-                <p>Confidence: {rca.summary.confidence}%</p>
-                <p>{rca.summary.suggestedAction}</p>
-              </div>
-            )}
+          {(failed || errorPatterns.length > 0) && (
+            <section className="panel">
+              <header><h2>What went wrong</h2></header>
+              {errorPatterns.length === 0 ? (
+                <p className="empty">
+                  {summary.status === "pending"
+                    ? "Reading the logs. This usually takes a few seconds."
+                    : summary.status === "unavailable"
+                      ? "The logs could not be fetched from GitHub, so there is no analysis."
+                      : "The logs contain no known error pattern. Check them below."}
+                </p>
+              ) : (
+                <ul className="rows">
+                  {errorPatterns.map((pattern) => (
+                    <li key={pattern.id}>
+                      <div className="spread">
+                        <h3>{errorName(pattern.type)}</h3>
+                        <span className={`status ${SEVERITY[pattern.severity][0]}`}>{SEVERITY[pattern.severity][1]}</span>
+                      </div>
+                      <p className="muted small">
+                        Found {pattern.count ?? 1} time{(pattern.count ?? 1) === 1 ? "" : "s"},{" "}
+                        {Math.round(pattern.confidence * 100)}% confidence
+                      </p>
+                      <pre className="quote">{pattern.message}</pre>
+                      {!!pattern.relatedFiles?.length && (
+                        <p className="small" style={{ marginTop: 8 }}>
+                          Changed here and mentioned in the error: <code>{pattern.relatedFiles.join(", ")}</code>
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
 
-            <h2 className="font-bold text-lg mt-2">Error Patterns</h2>
-            {rca.errorPatterns.length === 0 && (
-              <p>
-                {rca.summary.status === "pending"
-                  ? "Analyzing the logs..."
-                  : rca.summary.status === "unavailable"
-                    ? "The logs could not be fetched, so there is no analysis."
-                    : "No error patterns found."}
-              </p>
-            )}
-            {rca.errorPatterns.map((pattern) => (
-              <div key={pattern.id} className={card}>
-                <h2 style={{ color: severityColor[pattern.severity] }}>
-                  {pattern.type} ({pattern.severity}, {pattern.count ?? 1}x)
-                </h2>
-                <label>
-                  Confidence: {Math.round(pattern.confidence * 100)}%{" "}
-                  <progress value={pattern.confidence} max={1} />
-                </label>
-                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                  {pattern.message}
-                </pre>
-                {!!pattern.relatedFiles?.length && (
-                  <p>Related files changed here: {pattern.relatedFiles.join(", ")}</p>
-                )}
-              </div>
-            ))}
+          {/* A new key reloads the logs once the run or its analysis has finished */}
+          <LogViewer key={`${deployment.status}-${summary.status}`} deploymentId={id} failed={failed} />
+        </div>
 
-            <h2 className="font-bold text-lg mt-2">Changed Files</h2>
-            {rca.changedFiles.length === 0 ? (
-              <p>No changed files recorded.</p>
+        <div className="stackwrap">
+          <RollbackConsole deploymentId={id} onTriggered={load} />
+
+          <section className="panel">
+            <header>
+              <h2>Changed files</h2>
+              {changedFiles.length > 0 && <p>{changedFiles.length}</p>}
+            </header>
+            {changedFiles.length === 0 ? (
+              <p className="empty">No file list recorded.</p>
             ) : (
-              <ul style={{ paddingLeft: 24 }}>
-                {rca.changedFiles.map((file) => (
+              <ul className="rows">
+                {changedFiles.map((file) => (
                   <li key={file.path}>
-                    <strong>{file.changeType}</strong> {file.path}
-                    {file.additions != null && ` (+${file.additions}, -${file.deletions ?? 0})`}
+                    <code>{file.path}</code>
+                    <div className="spread small">
+                      <span className="muted">{CHANGE[file.changeType]}</span>
+                      {file.additions != null && (
+                        <span className="mono">
+                          <span className="plus">+{file.additions}</span>{" "}
+                          <span className="minus">−{file.deletions ?? 0}</span>
+                        </span>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
+          </section>
 
-            {rca.commit && (
-              <div className={card}>
-                <h2 className="font-bold text-lg">Commit {rca.commit.sha.slice(0, 7)}</h2>
-                <p>{rca.commit.message}</p>
-                <p>Author: {rca.commit.author}</p>
-                <p>{new Date(rca.commit.timestamp).toLocaleString()}</p>
+          {deployment.riskLevel && (
+            <section className="panel">
+              <header><h2>Risk</h2><RiskLevelMark level={deployment.riskLevel} /></header>
+              <div className="body">
+                <ul>{deployment.riskFactors?.map((factor) => <li key={factor}>{factor}</li>)}</ul>
+                <p className="small muted">
+                  {deployment.riskMethod === "graph-enhanced"
+                    ? "Scored from the change and this service's history."
+                    : "Scored from the change only. History counts from 10 deployments on."}
+                </p>
               </div>
-            )}
-            {/* A new key reloads the logs once the run or its analysis has finished */}
-            <LogViewer
-              key={`${rca.deployment.status}-${rca.summary.status}`}
-              deploymentId={id}
-            />
-            <RollbackConsole deploymentId={id} onTriggered={load} />
-          </>
-        )}
+            </section>
+          )}
+
+          {commit && (
+            <section className="panel">
+              <header><h2>Commit</h2></header>
+              <dl className="list body">
+                <dt>Author</dt><dd>{commit.author}</dd>
+                <dt>Date</dt><dd>{dateTime(commit.timestamp)}</dd>
+                <dt>SHA</dt><dd><code>{commit.sha}</code></dd>
+              </dl>
+            </section>
+          )}
+        </div>
       </div>
     </>
   );

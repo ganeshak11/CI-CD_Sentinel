@@ -8,7 +8,7 @@ const TUESDAY = '2026-01-06T12:00:00Z';
 describe('scoreRisk', () => {
   it('rates a small change low', () => {
     expect(scoreRisk([file('src/a.ts')], TUESDAY, none)).toEqual({
-      riskScore: 0.02, riskLevel: 'low', riskMethod: 'heuristic', riskFactors: ['1 file(s) changed'],
+      riskScore: 0.02, riskLevel: 'low', riskMethod: 'heuristic', riskFactors: ['1 file changed'],
     });
   });
 

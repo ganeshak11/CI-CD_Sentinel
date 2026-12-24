@@ -438,6 +438,10 @@ describe('RCA details', () => {
     ]);
   });
 
+  it('leaves the GitHub timestamp out of the message', () => {
+    expect(analyzeLog('2026-12-24T16:27:18.8648754Z Error: Cannot find module "x"')[0].message).toBe('Error: Cannot find module "x"');
+  });
+
   it('is sure about a JavaScript heap out of memory error', () => {
     expect(analyzeLog('FATAL ERROR: JavaScript heap out of memory')[0]).toMatchObject({ type: 'oom_kill', confidence: 0.9 });
   });

@@ -3,44 +3,46 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import Navbar from "@/components/Navbar";
-import RiskBadge from "@/components/RiskBadge";
+import { Risk, RunStatus } from "@/components/Status";
 import { compareDeployments } from "@/services/api";
 import { ComparedDeployment, DeploymentComparison } from "@/types/rca";
-import { getBadge } from "@/utils/badge";
+import { dateTime, errorName, errorText, shortSha } from "@/utils/format";
 
-const card = "border rounded p-4 shadow";
-
-function diffColor(line: string) {
-  if (line.startsWith("+")) return "var(--green)";
-  if (line.startsWith("-")) return "var(--red)";
-  if (line.startsWith("@@")) return "var(--accent-cyan)";
-  return "inherit";
+function diffClass(line: string) {
+  if (line.startsWith("+")) return "add";
+  if (line.startsWith("-")) return "del";
+  return line.startsWith("@@") ? "hunk" : undefined;
 }
 
 function Side({ title, data }: { title: string; data: ComparedDeployment }) {
   const { deployment, commit, health } = data;
   return (
-    <div className={card}>
-      <h2 className="font-bold text-lg">
-        <Link href={`/deployments/${deployment.id}`}>{title}</Link>
-      </h2>
-      <p>Status: {getBadge(deployment.conclusion, deployment.status)}</p>
-      <p>Commit: {commit ? `${commit.sha.slice(0, 7)} by ${commit.author}` : "Not available"}</p>
-      <p>{commit?.message}</p>
-      <p>Started: {new Date(deployment.startedAt).toLocaleString()}</p>
-      <p>Risk: <RiskBadge deployment={deployment} /></p>
-      <p>
-        Health:{" "}
-        {health.checks === 0
-          ? "No checks"
-          : `${Math.round((health.healthyRate ?? 0) * 100)}% of ${health.checks} checks healthy`}
-      </p>
-      <p>
-        Average response:{" "}
-        {health.avgResponseMs === null ? "Not available" : `${Math.round(health.avgResponseMs)} ms`}
-      </p>
-    </div>
+    <section className="panel">
+      <header>
+        <h2>{title}</h2>
+        <RunStatus run={deployment} />
+      </header>
+      <dl className="list body">
+        <dt>Change</dt>
+        <dd>
+          <Link href={`/deployments/${deployment.id}`}>
+            {commit?.message.split("\n")[0] || deployment.workflowName}
+          </Link>
+        </dd>
+        <dt>Commit</dt>
+        <dd>{commit ? <><code>{shortSha(commit.sha)}</code> by {commit.author}</> : "Not available"}</dd>
+        <dt>Started</dt><dd>{dateTime(deployment.startedAt)}</dd>
+        <dt>Risk</dt><dd><Risk of={deployment} /></dd>
+        <dt>Health</dt>
+        <dd>
+          {health.checks === 0
+            ? "Not checked"
+            : `Healthy in ${Math.round((health.healthyRate ?? 0) * 100)}% of ${health.checks} checks`}
+        </dd>
+        <dt>Response</dt>
+        <dd>{health.avgResponseMs === null ? "Not measured" : `${Math.round(health.avgResponseMs)} ms on average`}</dd>
+      </dl>
+    </section>
   );
 }
 
@@ -52,66 +54,75 @@ export default function ComparePage() {
   useEffect(() => {
     compareDeployments(id)
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to compare"));
+      .catch((err) => setError(errorText(err, "Could not compare the deployments")));
   }, [id]);
 
   return (
     <>
-      <Navbar />
+      <div className="head">
+        <div><h1>What changed since it last worked</h1></div>
+        <Link className="button" href={`/deployments/${id}`}>Back to the deployment</Link>
+      </div>
 
-      <div className="p-6">
-        <h1 className="text-2xl font-bold mb-4">Compare Deployments</h1>
-        <p><Link href={`/deployments/${id}`}>Back to the deployment</Link></p>
+      {error && <p className="notice bad" role="alert">{error}</p>}
+      {!error && !data && <p className="muted">Comparing…</p>}
 
-        {error && <p style={{ color: "var(--red)" }}>Error: {error}</p>}
-        {!error && !data && <p>Loading...</p>}
+      {data && (
+        <>
+          <div className="halves">
+            <Side title="Last working" data={data.previous} />
+            <Side title="This deployment" data={data.current} />
+          </div>
 
-        {data && (
-          <>
-            <div className="grid md:grid-cols-3 gap-4">
-              <Side title="Last working" data={data.previous} />
-              <Side title="This deployment" data={data.current} />
-            </div>
-
-            <h2 className="font-bold text-lg mt-2">New Errors</h2>
+          <section className="panel">
+            <header><h2>New errors</h2></header>
             {data.newErrorPatterns.length === 0 ? (
-              <p>No new error patterns.</p>
+              <p className="empty">No new error patterns.</p>
             ) : (
-              <ul style={{ paddingLeft: 24 }}>
+              <ul className="rows">
                 {data.newErrorPatterns.map((e) => (
                   <li key={e.id}>
-                    <strong>{e.type}</strong> ({e.count ?? 1}x): {e.message}
+                    <h3>{errorName(e.type)}</h3>
+                    <pre className="quote">{e.message}</pre>
                   </li>
                 ))}
               </ul>
             )}
+          </section>
 
-            <h2 className="font-bold text-lg mt-2">What Changed</h2>
-            {data.diff === null && <p>The diff could not be loaded from GitHub.</p>}
-            {data.diff?.length === 0 && <p>No files changed.</p>}
+          <section className="panel">
+            <header>
+              <h2>Files</h2>
+              {data.diff && <p>{data.diff.length} changed</p>}
+            </header>
+            {data.diff === null && <p className="empty">The diff could not be loaded from GitHub. Reload the page to try again.</p>}
+            {data.diff?.length === 0 && <p className="empty">No files changed.</p>}
             {data.diff?.map((file) => (
-              <details key={file.path} open={data.suspectFiles.includes(file.path)}>
-                <summary style={{ cursor: "pointer", overflowWrap: "anywhere" }}>
-                  <strong>{file.changeType}</strong> {file.path} (+{file.additions ?? 0}, -
-                  {file.deletions ?? 0})
+              <details key={file.path} open={data.suspectFiles.includes(file.path) || data.diff!.length <= 3}>
+                <summary>
+                  <code>{file.path}</code>{" "}
+                  <span className="mono">
+                    <span className="plus">+{file.additions ?? 0}</span>{" "}
+                    <span className="minus">−{file.deletions ?? 0}</span>
+                  </span>
                   {data.suspectFiles.includes(file.path) && (
-                    <span style={{ color: "var(--red)" }}> ⚠️ mentioned in the errors</span>
+                    <> <span className="status bad">Mentioned in the errors</span></>
                   )}
                 </summary>
                 {file.patch === null ? (
-                  <p>No text diff (binary, renamed or very large file).</p>
+                  <p className="empty">No text diff: the file is binary, renamed or very large.</p>
                 ) : (
-                  <pre style={{ background: "#000", padding: 12, maxHeight: 400, overflow: "auto" }}>
+                  <pre className="code">
                     {file.patch.split("\n").map((line, index) => (
-                      <div key={index} style={{ color: diffColor(line) }}>{line || " "}</div>
+                      <div key={index} className={diffClass(line)}>{line || " "}</div>
                     ))}
                   </pre>
                 )}
               </details>
             ))}
-          </>
-        )}
-      </div>
+          </section>
+        </>
+      )}
     </>
   );
 }

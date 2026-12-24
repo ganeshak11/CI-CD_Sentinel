@@ -2,124 +2,142 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import Navbar from "../components/Navbar";
+import { Health, Risk, RunStatus } from "@/components/Status";
 import { getRecentFailures, getServices } from "@/services/api";
 import { DeploymentSummary } from "@/types/rca";
 import { Service } from "@/types/service";
-import RiskBadge from "@/components/RiskBadge";
-import { getBadge, getHealthBadge } from "@/utils/badge";
+import { timeAgo } from "@/utils/format";
 
-function timeAgo(date: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 60000));
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
-  return `${Math.floor(minutes / 1440)} days ago`;
+const REFRESH_MS = 30000;
+
+function headline(services: Service[]) {
+  if (services.length === 0) return "No services yet";
+  const troubled = services.filter(
+    (s) => s.interventionDeploymentId || ["degraded", "unhealthy"].includes(s.latestHealth?.status ?? "")
+  ).length;
+  if (troubled) return `${troubled} of ${services.length} services need${troubled === 1 ? "s" : ""} attention`;
+  const unknown = services.filter((s) => !s.latestHealth).length;
+  if (unknown) return `No known problems, ${unknown} not checked yet`;
+  return services.length === 1 ? "The service is healthy" : `All ${services.length} services are healthy`;
 }
 
 export default function Dashboard() {
   const [services, setServices] = useState<Service[] | null>(null);
   const [failures, setFailures] = useState<DeploymentSummary[] | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const router = useRouter();
-
-  async function loadData() {
-    // Independent requests: one failing must not hide the other's data
-    const [serviceResult, failureResult] = await Promise.allSettled([
-      getServices(),
-      getRecentFailures(),
-    ]);
-    const errors: string[] = [];
-
-    if (serviceResult.status === "fulfilled") {
-      setServices(serviceResult.value);
-    } else {
-      errors.push("Failed to load services");
-    }
-
-    if (failureResult.status === "fulfilled") {
-      setFailures(failureResult.value);
-    } else {
-      errors.push("Failed to load deployments");
-    }
-
-    setError(errors.length ? errors.join(". ") : null);
-    setLoading(false);
-  }
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadData();
-    const interval = setInterval(loadData, 30000);
+    async function load() {
+      // Independent requests: one failing must not hide the other's data
+      const [serviceResult, failureResult] = await Promise.allSettled([getServices(), getRecentFailures()]);
+      const errors: string[] = [];
+      if (serviceResult.status === "fulfilled") setServices(serviceResult.value);
+      else errors.push("Could not load the services.");
+      if (failureResult.status === "fulfilled") setFailures(failureResult.value);
+      else errors.push("Could not load recent failures.");
+      setError(errors.length ? `${errors.join(" ")} Trying again shortly.` : null);
+      setLoading(false);
+    }
+
+    load();
+    const interval = setInterval(load, REFRESH_MS);
     return () => clearInterval(interval);
   }, []);
 
-  if (loading) {
-    return <p>Loading...</p>;
-  }
+  if (loading) return <p className="muted">Loading services…</p>;
 
   return (
     <>
-      <Navbar />
+      <div className="head">
+        <div>
+          <h1>{services ? headline(services) : "Services unavailable"}</h1>
+          <p>Health is checked every minute.</p>
+        </div>
+        <Link className="button primary" href="/services/new">Add a service</Link>
+      </div>
 
-      <div className="p-6">
-        <h1 className="text-3xl font-bold mb-5">CI-CD Sentinel Dashboard</h1>
+      {error && <p className="notice bad" role="alert">{error}</p>}
 
-        {error && <p style={{ color: "var(--red)" }}>Error: {error}</p>}
+      {services && (
+        <section className="panel">
+          <header><h2>Services</h2></header>
+          {services.length === 0 ? (
+            <p className="empty">
+              Add your first service to start tracking its deployments and health.
+            </p>
+          ) : (
+            <table>
+              <thead>
+                <tr><th>Service</th><th>Health</th><th>Last deployment</th><th>Risk</th></tr>
+              </thead>
+              <tbody>
+                {services.map(({ latestDeployment: deployment, latestHealth: health, ...service }) => (
+                  <tr key={service.id}>
+                    <td data-l="Service">
+                      <div>
+                        <Link className="title" href={`/services/${service.id}`}>{service.name}</Link>
+                        <span className="sub">{service.repoUrl}, {service.environment}</span>
+                      </div>
+                    </td>
+                    <td data-l="Health">
+                      <div>
+                        <Health status={health?.status} />
+                        {service.interventionDeploymentId ? (
+                          <span className="sub" style={{ color: "var(--bad)" }}>
+                            Needs a manual fix
+                          </span>
+                        ) : health ? (
+                          <span className="sub">
+                            {health.error ?? `${Math.round(health.responseTimeMs ?? 0)} ms`}
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td data-l="Last deployment">
+                      {deployment ? (
+                        <div>
+                          <Link href={`/deployments/${deployment.id}`}><RunStatus run={deployment} /></Link>
+                          <span className="sub">{deployment.branch}, {timeAgo(deployment.startedAt)}</span>
+                        </div>
+                      ) : (
+                        <span className="muted">None yet</span>
+                      )}
+                    </td>
+                    <td data-l="Risk">{deployment ? <Risk of={deployment} /> : <span className="muted">–</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
 
-        {/* null means not loaded yet; an empty grid shows a "no services" message */}
-        {services && <div className="grid md:grid-cols-3 gap-4">
-          {services.map((service) => {
-            const deployment = service.latestDeployment;
-
-            return (
-              <div
-                key={service.id}
-                className="border rounded p-4 shadow"
-                style={{ cursor: "pointer" }}
-                onClick={() => router.push(`/services/${service.id}`)}
-              >
-                <h2 className="font-bold text-lg">{service.name}</h2>
-                <p>{service.repoUrl}</p>
-                <p className="mt-2">
-                  Status: {getHealthBadge(service.latestHealth?.status)}
-                </p>
-                {service.interventionDeploymentId && (
-                  <p style={{ color: "var(--red)" }}>
-                    ⚠️ Needs manual intervention: no safe deployment to roll back to
-                  </p>
-                )}
-                <p>
-                  Last Deployment:{" "}
-                  {deployment
-                    ? `${getBadge(deployment.conclusion, deployment.status)} on ${deployment.branch}, ${timeAgo(deployment.startedAt)}`
-                    : "No Deployments"}
-                </p>
-                {deployment && <p>Risk: <RiskBadge deployment={deployment} /></p>}
-              </div>
-            );
-          })}
-        </div>}
-
-        <h2 className="font-bold text-lg mt-2">Recent Failures</h2>
+      <section className="panel">
+        <header>
+          <h2>Recent failures</h2>
+          <Link href="/deployments">All deployments</Link>
+        </header>
         {failures === null ? (
-          <p>Recent failures are unavailable.</p>
+          <p className="empty">Recent failures are unavailable.</p>
         ) : failures.length === 0 ? (
-          <p>No recent failures.</p>
+          <p className="empty">No failed deployments.</p>
         ) : (
-          <ul style={{ paddingLeft: 24 }}>
+          <ul className="rows">
             {failures.map((failure) => (
-              <li key={failure.id}>
-                <Link href={`/deployments/${failure.id}`}>
-                  {services?.find((s) => s.id === failure.serviceId)?.name ?? "Unknown service"} on{" "}
-                  {failure.branch}, {timeAgo(failure.startedAt)} (
-                  {getBadge(failure.conclusion, failure.status)})
-                </Link>
+              <li key={failure.id} className="spread">
+                <span>
+                  <Link href={`/deployments/${failure.id}`}>
+                    {services?.find((s) => s.id === failure.serviceId)?.name ?? "Unknown service"} on {failure.branch}
+                  </Link>{" "}
+                  <span className="muted">{timeAgo(failure.startedAt)}</span>
+                </span>
+                <RunStatus run={failure} />
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </section>
     </>
   );
 }

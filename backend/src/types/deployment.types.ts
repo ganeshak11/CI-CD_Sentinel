@@ -89,6 +89,8 @@ export interface CreateDeploymentInput {
   conclusion: DeploymentConclusion;
   triggeredBy: string;
   startedAt: string;
+  /** Start of the current attempt; later than startedAt for a re-run. */
+  attemptStartedAt?: string;
   completedAt?: string | null;
   serviceId: string;
   commitSha: string;

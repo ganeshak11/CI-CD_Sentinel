@@ -86,7 +86,7 @@ it('sends the intervention alert to all three channels', async () => {
 
 it('reads each job log once and skips huge ones', () => {
   const zip = new AdmZip();
-  zip.addFile('0_build.txt', Buffer.from('error one'));
+  zip.addFile('0_build.txt', Buffer.from('\u001b[31merror\u001b[0m one'));
   zip.addFile('build/1_step.txt', Buffer.from('error one'));
   zip.addFile('1_huge.txt', Buffer.alloc(5 * 1024 * 1024 + 1, 'x'));
   expect(extractLogsFromZip(zip.toBuffer())).toBe('error one');

@@ -127,7 +127,7 @@ router.post('/:id/rollback', async (req, res) => {
   try {
     const rollback = await rollbackService.triggerManualRollback(req.params.id);
     if (rollback.status === 'failed') {
-      return res.status(502).json({ error: 'GitHub did not accept the rollback', data: rollback });
+      return res.status(502).json({ error: 'The rollback could not be started on GitHub. Try again.', data: rollback });
     }
     res.json({ data: rollback, message: 'Rollback triggered successfully' });
   } catch (err) {

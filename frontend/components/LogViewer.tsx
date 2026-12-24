@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getDeploymentLogs } from "@/services/api";
+import { errorText } from "@/utils/format";
 
 type Level = "error" | "warning" | "other";
 
@@ -15,87 +16,89 @@ function lineLevel(line: string): Level {
   return "other";
 }
 
-const levelColor: Record<Level, string> = {
-  error: "var(--red)",
-  warning: "var(--yellow)",
-  other: "inherit",
-};
-
-export default function LogViewer({ deploymentId }: { deploymentId: string }) {
+export default function LogViewer({ deploymentId, failed }: { deploymentId: string; failed: boolean }) {
   const [lines, setLines] = useState<string[]>([]);
-  const [message, setMessage] = useState("Loading logs...");
+  const [message, setMessage] = useState("Loading logs…");
   const [keyword, setKeyword] = useState("");
   const [level, setLevel] = useState<Level | "all">("all");
-  const [copyLabel, setCopyLabel] = useState("Copy Logs");
+  const [copyLabel, setCopyLabel] = useState("Copy");
+  const box = useRef<HTMLPreElement>(null);
 
   useEffect(() => {
-    async function load() {
-      try {
-        const logs = await getDeploymentLogs(deploymentId);
+    getDeploymentLogs(deploymentId)
+      .then((logs) => {
         setLines(logs.lines);
-        setMessage(logs.lines.length ? "" : logs.message ?? "No logs available.");
-      } catch (err) {
-        setMessage(err instanceof Error ? err.message : "Failed to load logs");
-      }
-    }
+        setMessage(
+          logs.lines.length
+            ? ""
+            : failed
+              ? "The logs are no longer cached. Sentinel keeps them for an hour."
+              : "Logs are only kept for failed deployments."
+        );
+      })
+      .catch((err) => setMessage(errorText(err, "Could not load the logs")));
+  }, [deploymentId, failed]);
 
-    load();
-  }, [deploymentId]);
+  // Open at the last error, which usually says what failed; cleanup steps follow it
+  useEffect(() => {
+    if (!box.current) return;
+    const errors = box.current.querySelectorAll<HTMLElement>(".error");
+    const last = errors[errors.length - 1];
+    box.current.scrollTop = last ? last.offsetTop - box.current.offsetTop - 240 : box.current.scrollHeight;
+  }, [lines]);
 
   const visible = lines.filter(
     (line) =>
-      (level === "all" || lineLevel(line) === level) &&
-      line.toLowerCase().includes(keyword.toLowerCase())
+      (level === "all" || lineLevel(line) === level) && line.toLowerCase().includes(keyword.toLowerCase())
   );
 
   async function copyLogs() {
     try {
-      await navigator.clipboard.writeText(lines.join("\n"));
+      await navigator.clipboard.writeText(visible.join("\n"));
       setCopyLabel("Copied");
     } catch {
       setCopyLabel("Copy failed");
     }
+    setTimeout(() => setCopyLabel("Copy"), 2000);
   }
 
   return (
-    <div className="border rounded p-4 shadow">
-      <h2 className="font-bold text-lg">Logs</h2>
-      {message && <p>{message}</p>}
-
-      {lines.length > 0 && (
-        <>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
-            <button type="button" onClick={copyLogs}>
-              {copyLabel}
-            </button>
+    <section className="panel">
+      <header>
+        <h2>Logs</h2>
+        {lines.length > 0 && (
+          <div className="filters">
             <input
-              aria-label="Filter logs by keyword"
-              placeholder="Filter by keyword"
+              type="search"
+              aria-label="Search logs"
+              placeholder="Search logs"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              style={{ width: 220 }}
             />
             <select
-              aria-label="Filter logs by level"
+              aria-label="Log level"
               value={level}
               onChange={(e) => setLevel(e.target.value as Level | "all")}
-              style={{ width: 160 }}
             >
-              <option value="all">All levels</option>
+              <option value="all">All lines</option>
               <option value="error">Errors</option>
               <option value="warning">Warnings</option>
             </select>
+            <button type="button" onClick={copyLogs}>{copyLabel}</button>
           </div>
-          {visible.length === 0 && <p>No lines match the filter.</p>}
-          <pre style={{ background: "#000", padding: 12, maxHeight: 320, overflow: "auto" }}>
-            {visible.map((line, index) => (
-              <div key={index} style={{ color: levelColor[lineLevel(line)] }}>
-                {line}
-              </div>
-            ))}
-          </pre>
-        </>
+        )}
+      </header>
+      {message ? (
+        <p className="empty">{message}</p>
+      ) : visible.length === 0 ? (
+        <p className="empty">No lines match.</p>
+      ) : (
+        <pre className="code" ref={box} tabIndex={0}>
+          {visible.map((line, index) => (
+            <div key={index} className={lineLevel(line)}>{line}</div>
+          ))}
+        </pre>
       )}
-    </div>
+    </section>
   );
 }

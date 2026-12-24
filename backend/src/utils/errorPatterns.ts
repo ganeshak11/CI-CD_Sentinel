@@ -179,6 +179,10 @@ export interface PatternMatch {
   confidence: number;
 }
 
+/** GitHub starts every log line with a timestamp, which only clutters the message. */
+const toMessage = (line: string) =>
+  line.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z\s*/, '').trim().substring(0, 200);
+
 /**
  * Check a single log line against a pattern definition.
  * Returns a match with confidence 0.9 for exact phrase hits, 0.6 for regex-only.
@@ -191,7 +195,7 @@ export function matchLine(line: string, pattern: PatternDefinition): PatternMatc
       return {
         type: pattern.type,
         severity: pattern.severity,
-        message: line.trim().substring(0, 200), // cap message length
+        message: toMessage(line),
         confidence: 0.9,
       };
     }
@@ -203,7 +207,7 @@ export function matchLine(line: string, pattern: PatternDefinition): PatternMatc
       return {
         type: pattern.type,
         severity: pattern.severity,
-        message: line.trim().substring(0, 200),
+        message: toMessage(line),
         confidence: 0.6,
       };
     }

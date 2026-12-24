@@ -1,82 +1,79 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import Navbar from "@/components/Navbar";
-import { getDeployments } from "@/services/api";
-import { CommitInfo, DeploymentSummary } from "@/types/rca";
-import RiskBadge from "@/components/RiskBadge";
-import { getBadge } from "@/utils/badge";
+import DeploymentTable, { DeploymentRow } from "@/components/DeploymentTable";
+import { getDeployments, getServices } from "@/services/api";
+import { Service } from "@/types/service";
+import { errorText } from "@/utils/format";
 
-type DeploymentRow = DeploymentSummary & { commit: CommitInfo | null };
+const PAGE = 50;
 
 export default function DeploymentsPage() {
-  const [deployments, setDeployments] = useState<DeploymentRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [deployments, setDeployments] = useState<DeploymentRow[] | null>(null);
+  const [names, setNames] = useState(new Map<string, string>());
+  const [failedOnly, setFailedOnly] = useState(false);
+  const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const router = useRouter();
 
   useEffect(() => {
-    async function load() {
-      try {
-        setDeployments(await getDeployments());
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load deployments");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    load();
+    getServices()
+      .then((services: Service[]) => setNames(new Map(services.map((s) => [s.id, s.name]))))
+      .catch(() => undefined); // names are only a label
   }, []);
 
-  if (loading) {
-    return <p>Loading...</p>;
+  useEffect(() => {
+    let current = true; // ignore a slow answer to an earlier filter
+    getDeployments({ failed: failedOnly, limit: PAGE })
+      .then((rows: DeploymentRow[]) => {
+        if (!current) return;
+        setDeployments(rows);
+        setMore(rows.length === PAGE);
+        setError(null);
+      })
+      .catch((err) => current && setError(errorText(err, "Could not load the deployments")));
+    return () => {
+      current = false;
+    };
+  }, [failedOnly]);
+
+  async function loadMore() {
+    try {
+      const rows: DeploymentRow[] = await getDeployments({
+        failed: failedOnly, limit: PAGE, offset: deployments?.length,
+      });
+      const known = new Set(deployments?.map((d) => d.id));
+      setDeployments([...(deployments ?? []), ...rows.filter((d) => !known.has(d.id))]);
+      setMore(rows.length === PAGE);
+    } catch (err) {
+      setError(errorText(err, "Could not load more deployments"));
+    }
   }
 
   return (
     <>
-      <Navbar />
-
-      <div className="p-6">
-        <h1 className="text-2xl font-bold mb-4">Deployments</h1>
-
-        {error && <p style={{ color: "var(--red)" }}>Error: {error}</p>}
-
-        <table className="w-full border">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Branch</th>
-              <th>Commit</th>
-              <th>Status</th>
-              <th>Started</th>
-              <th>Duration</th>
-              <th>Risk</th>
-            </tr>
-          </thead>
-          <tbody>
-            {deployments.map((deployment) => (
-              <tr
-                key={deployment.id}
-                className="cursor-pointer border"
-                onClick={() => router.push(`/deployments/${deployment.id}`)}
-              >
-                <td>{deployment.id}</td>
-                <td>{deployment.branch}</td>
-                <td>{deployment.commit?.sha.slice(0, 7) ?? "-"}</td>
-                <td>
-                  {getBadge(deployment.conclusion, deployment.status)}
-                  {deployment.rolledBackAt && " (rolled back)"}
-                </td>
-                <td>{new Date(deployment.startedAt).toLocaleString()}</td>
-                <td>{deployment.duration == null ? "-" : `${deployment.duration}s`}</td>
-                <td><RiskBadge deployment={deployment} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="head">
+        <div><h1>Deployments</h1></div>
+        <label className="check">
+          <input type="checkbox" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} />
+          Failed only
+        </label>
       </div>
+
+      {error && <p className="notice bad" role="alert">{error}</p>}
+      {!error && !deployments && <p className="muted">Loading deployments…</p>}
+
+      {deployments && (
+        <section className="panel">
+          {deployments.length === 0 ? (
+            <p className="empty">
+              {failedOnly ? "No failed deployments." : "No deployments yet. They appear here when a GitHub workflow runs."}
+            </p>
+          ) : (
+            <DeploymentTable deployments={deployments} serviceNames={names} />
+          )}
+        </section>
+      )}
+      {more && <div><button type="button" onClick={loadMore}>Show older deployments</button></div>}
     </>
   );
 }

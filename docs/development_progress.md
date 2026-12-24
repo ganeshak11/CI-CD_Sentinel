@@ -33,7 +33,7 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 | Deployment Comparison | Ganesh | 🟢 Completed | `/deployments/:id/compare` — git diff, health, new errors. Environment diff comes with V3 drift detection |
 | Risk Scoring | Ganesh | 🟢 Completed | Heuristic score; adds service history from 10 deployments on |
 | Notification Templates (Slack/Email/PR) | Abdul | 🟢 Completed | Rollbacks and manual-intervention alerts go to all three; plain failures to Slack + email |
-| V2 Integration & E2E Testing | Ganesh | 🟡 In Progress | Automated tests pass; manual testing against real GitHub pending |
+| V2 Integration & E2E Testing | Ganesh | 🟡 In Progress | Automated tests pass. Verified on real GitHub (24 Dec 2026): webhooks, RCA, automatic and manual rollback, redeploy, diff, Slack, email and PR comment. Not yet on real GitHub: `workflow_dispatch`, monorepo routing, degraded rollback |
 
 ---
 
