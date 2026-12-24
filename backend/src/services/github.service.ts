@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { File } from '../types/deployment.types';
+import { withRetry } from '../utils/retry';
 
 const API = 'https://api.github.com';
 
@@ -47,7 +48,9 @@ const toFile = (f: GitHubFile): File => ({
  */
 export async function getChangedFiles(repoFullName: string, sha: string): Promise<File[]> {
   try {
-    const response = await axios.get(`${API}/repos/${repoFullName}/commits/${sha}`, requestConfig());
+    const response = await withRetry(() =>
+      axios.get(`${API}/repos/${repoFullName}/commits/${sha}`, requestConfig())
+    );
     return (response.data.files || []).map(toFile);
   } catch (error: any) {
     console.error(
@@ -69,9 +72,10 @@ export async function compareCommits(
   base: string,
   head: string
 ): Promise<FileDiff[]> {
-  const response = await axios.get(
-    `${API}/repos/${repoFullName}/compare/${base}...${head}`,
-    requestConfig()
+  // Someone is waiting for this page, so retry only briefly
+  const response = await withRetry(
+    () => axios.get(`${API}/repos/${repoFullName}/compare/${base}...${head}`, requestConfig()),
+    [500, 1500]
   );
   return (response.data.files || []).map((f: GitHubFile) => ({ ...toFile(f), patch: f.patch ?? null }));
 }
@@ -87,10 +91,14 @@ export async function commentOnPullRequest(
   body: string
 ): Promise<boolean> {
   const repo = `${API}/repos/${repoFullName}`;
-  const { data: pulls } = await axios.get(`${repo}/commits/${sha}/pulls`, requestConfig());
+  const { data: pulls } = await withRetry(() =>
+    axios.get(`${repo}/commits/${sha}/pulls`, requestConfig())
+  );
   const pull = pulls.find((p: { merged_at: string | null }) => p.merged_at) ?? pulls[0];
   if (!pull) return false;
 
-  await axios.post(`${repo}/issues/${pull.number}/comments`, { body }, requestConfig());
+  await withRetry(() =>
+    axios.post(`${repo}/issues/${pull.number}/comments`, { body }, requestConfig())
+  );
   return true;
 }

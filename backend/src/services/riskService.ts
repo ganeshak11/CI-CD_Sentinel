@@ -38,7 +38,7 @@ export function scoreRisk(files: File[], startedAt: string, history: RiskHistory
   };
 
   if (files.length) {
-    add(Math.min(files.length * 0.02, 0.3), `${files.length} file(s) changed`);
+    add(Math.min(files.length * 0.02, 0.3), `${files.length} file${files.length === 1 ? '' : 's'} changed`);
   }
 
   const lines = files.reduce((sum, f) => sum + (f.additions ?? 0) + (f.deletions ?? 0), 0);

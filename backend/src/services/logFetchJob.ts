@@ -25,6 +25,10 @@ const MAX_ENTRY_BYTES = 5 * 1024 * 1024;
 const MAX_LINES_PER_FILE = 10000;
 const MAX_JOB_MS = 60 * 1000;
 
+/** Terminal colours, which would show up as garbage and split up error phrases. */
+// eslint-disable-next-line no-control-regex
+const ANSI_CODES = /\u001b\[[0-9;]*[A-Za-z]/g;
+
 /**
  * Fetch workflow run logs from GitHub, extract from ZIP, cache in Redis.
  *
@@ -122,7 +126,8 @@ export function extractLogsFromZip(zipBuffer: Buffer): string {
       continue;
     }
     // A job's failure is at its end, so keep the last lines
-    const lines = entry.getData().toString('utf-8').split('\n');
+    const text = entry.getData().toString('utf-8').replace(ANSI_CODES, '');
+    const lines = text.split(/\r?\n/);
     logTexts.push(lines.slice(-MAX_LINES_PER_FILE).join('\n'));
   }
 

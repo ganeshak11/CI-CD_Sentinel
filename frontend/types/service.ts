@@ -7,6 +7,7 @@ export interface Service {
   pathFilter?: string;
   healthEndpoint: string;
   environment: string;
+  rollbackStrategy?: 'rerun' | 'workflow_dispatch';
   createdAt: string;
   latestDeployment?: LatestDeployment | null;
   latestHealth?: HealthStatus | null;

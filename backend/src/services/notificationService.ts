@@ -8,11 +8,12 @@
  * Email: Uses nodemailer with SMTP configuration from environment variables
  */
 
-import { IncomingWebhook } from '@slack/webhook';
+import { IncomingWebhook, IncomingWebhookSendArguments } from '@slack/webhook';
 import nodemailer from 'nodemailer';
 import { Deployment, DeploymentWithRCA, Rollback, Service } from '../types/deployment.types';
 import { commentOnPullRequest } from './github.service';
 import { mainError, summarizeRCA } from './rcaService';
+import { withRetry } from '../utils/retry';
 
 // ─── Slack Configuration ──────────────────────────────────────────────────────
 
@@ -22,6 +23,9 @@ let slackClient: IncomingWebhook | null = null;
 if (slackWebhookUrl) {
   slackClient = new IncomingWebhook(slackWebhookUrl);
 }
+
+const sendToSlack = (message: IncomingWebhookSendArguments) =>
+  withRetry(async () => slackClient?.send(message));
 
 // ─── Email Configuration ──────────────────────────────────────────────────────
 
@@ -121,7 +125,7 @@ export async function sendDeploymentAlert(
       ],
     };
 
-    await slackClient.send(message);
+    await sendToSlack(message);
     console.log(`[notificationService] Sent deployment alert for ${service.name} to Slack`);
   } catch (err: any) {
     console.error('[notificationService] Failed to send Slack deployment alert:', err.message);
@@ -242,7 +246,7 @@ export async function sendRollbackAlert(
       ],
     };
 
-    await slackClient.send(message);
+    await sendToSlack(message);
     console.log(`[notificationService] Sent rollback alert for ${service.name} to Slack`);
   } catch (err: any) {
     console.error('[notificationService] Failed to send Slack rollback alert:', err.message);
@@ -303,7 +307,7 @@ export async function sendInterventionAlert(
     if (!slackClient) return;
     try {
       const text = [`*${title}*`, explanation, ...rootCauseLines(reason, rca, '*'), `<${url}|Open in Sentinel>`];
-      await slackClient.send({
+      await sendToSlack({
         text: title,
         blocks: [{ type: 'section', text: { type: 'mrkdwn', text: text.join('\n') } }],
       });
@@ -357,12 +361,8 @@ export async function sendEmailAlert(
   try {
     const from = process.env.ALERT_EMAIL_FROM || 'noreply@sentinel.local';
     
-    await emailTransporter.sendMail({
-      from,
-      to,
-      subject,
-      html: htmlBody,
-    });
+    const transporter = emailTransporter;
+    await withRetry(() => transporter.sendMail({ from, to, subject, html: htmlBody }));
 
     console.log(`[notificationService] Sent email alert to ${to}`);
   } catch (err: any) {

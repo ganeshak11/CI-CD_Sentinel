@@ -349,7 +349,7 @@ export async function createDeployment(input: CreateDeploymentInput): Promise<De
     input.completedAt && input.startedAt
       ? Math.round(
           (new Date(input.completedAt).getTime() -
-            new Date(input.startedAt).getTime()) /
+            new Date(input.attemptStartedAt ?? input.startedAt).getTime()) /
             1000
         )
       : null;
@@ -952,9 +952,10 @@ export async function getDeploymentWithRCA(
   const d = row.get('d').properties as Deployment;
   const commit = row.get('commit')?.properties as Commit ?? null;
   
-  // Most certain cause first
+  // Most certain cause first, and among equals the most severe
+  const rank = { critical: 0, warning: 1, info: 2 };
   const errorPatterns = (row.get('errorPatterns') as ErrorPattern[])
-    .sort((a, b) => b.confidence - a.confidence);
+    .sort((a, b) => b.confidence - a.confidence || rank[a.severity] - rank[b.severity]);
     
   const changedFiles = row.get('changedFiles') as File[];
 

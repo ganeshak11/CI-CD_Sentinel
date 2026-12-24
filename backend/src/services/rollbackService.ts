@@ -18,6 +18,7 @@
 import axios from 'axios';
 import * as graphService from './graphService';
 import * as notificationService from './notificationService';
+import { withRetry } from '../utils/retry';
 import { Deployment, DeploymentWithRCA, ErrorPattern, Rollback, RollbackStrategy, Service } from '../types/deployment.types';
 
 /** Minimum gap between automatic rollback attempts for one service. */
@@ -221,7 +222,7 @@ export async function triggerRedeploy(deploymentId: string): Promise<RedeployRes
   const { deployment, service } = await loadDeployment(deploymentId);
 
   try {
-    await rerunWorkflow(service.repoUrl, deployment);
+    await withRetry(() => rerunWorkflow(service.repoUrl, deployment));
   } catch (err) {
     throw new RollbackError(502, `GitHub did not accept the redeploy: ${errorMessage(err)}`);
   }
@@ -262,9 +263,9 @@ async function performRollback(
 
   try {
     if (strategy === 'workflow_dispatch') {
-      await dispatchWorkflow(service.repoUrl, target);
+      await withRetry(() => dispatchWorkflow(service.repoUrl, target));
     } else {
-      await rerunWorkflow(service.repoUrl, target);
+      await withRetry(() => rerunWorkflow(service.repoUrl, target));
     }
   } catch (err) {
     status = 'failed';

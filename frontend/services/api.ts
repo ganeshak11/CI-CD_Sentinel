@@ -7,6 +7,7 @@ import {
   Rollback,
   RollbackPreview,
 } from "@/types/rca";
+import { HealthStatus } from "@/types/health";
 import { Service } from "@/types/service";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -22,12 +23,18 @@ export async function getServices() {
   return json.data || [];
 }
 
-export async function getDeployments(serviceId?: string) {
-  const url = serviceId
-    ? `${API_URL}/api/deployments?serviceId=${serviceId}`
-    : `${API_URL}/api/deployments`;
-
-  const response = await fetch(url);
+export async function getDeployments({
+  serviceId,
+  failed,
+  limit,
+  offset,
+}: { serviceId?: string; failed?: boolean; limit?: number; offset?: number } = {}) {
+  const query = new URLSearchParams();
+  if (serviceId) query.set("serviceId", serviceId);
+  if (failed) query.set("failed", "true");
+  if (limit) query.set("limit", String(limit));
+  if (offset) query.set("offset", String(offset));
+  const response = await fetch(`${API_URL}/api/deployments?${query}`);
 
   if (!response.ok) {
     throw new Error("Failed to fetch deployments");
@@ -37,17 +44,19 @@ export async function getDeployments(serviceId?: string) {
   return json.data || [];
 }
 
-export async function getHealthStatus() {
-  const response = await fetch(
-    `${API_URL}/api/health-status`
-  );
-
+export async function getService(id: string): Promise<Service> {
+  const response = await fetch(`${API_URL}/api/services/${id}`);
   if (!response.ok) {
-    throw new Error("Failed to fetch health status");
+    throw new Error(response.status === 404 ? "Service not found" : "Failed to fetch the service");
   }
+  return (await response.json()).data;
+}
 
-  const json = await response.json();
-  return json.data || [];
+/** The last 10 health checks, newest first. */
+export async function getHealthHistory(serviceId: string): Promise<HealthStatus[]> {
+  const response = await fetch(`${API_URL}/api/health-status/${serviceId}`);
+  if (!response.ok) throw new Error("Failed to fetch the health history");
+  return (await response.json()).data;
 }
 
 export async function createService(data: {
@@ -57,6 +66,7 @@ export async function createService(data: {
   healthEndpoint: string;
   environment: string;
   rollbackStrategy?: string;
+  dependencies?: string[];
 }) {
   const response = await fetch(
     `${API_URL}/api/services`,
@@ -71,10 +81,9 @@ export async function createService(data: {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    console.error("Backend validation error:", errorData);
     throw new Error(
       errorData.details
-        ? JSON.stringify(errorData.details)
+        ? Object.values(errorData.details as Record<string, string[]>).flat().join(". ")
         : errorData.error || "Failed to create service"
     );
   }

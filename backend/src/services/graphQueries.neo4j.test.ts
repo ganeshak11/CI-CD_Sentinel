@@ -224,6 +224,12 @@ describeDb('V2 graph queries (Neo4j)', () => {
     expect(rca?.changedFiles).toEqual([{ path: file, changeType: 'modified', additions: 3, deletions: 1 }]);
   });
 
+  it('measures only the latest attempt of a re-run', async () => {
+    const over = { workflowRunId: run++, completedAt: '2026-01-01T03:00:30Z' };
+    const d = await deploy(1, 'success', { ...over, attemptStartedAt: '2026-01-01T03:00:00Z' });
+    expect(d).toMatchObject({ duration: 30, startedAt: '2026-01-01T01:00:00Z' });
+  });
+
   it('finds services that depend on this one', async () => {
     expect((await graph.getDependentServices(serviceId)).map((s) => s.id)).toEqual([dependentId]);
   });

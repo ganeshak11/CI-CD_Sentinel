@@ -127,6 +127,7 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
       conclusion: (conclusionRaw as DeploymentConclusion) ?? null,
       triggeredBy,
       startedAt,
+      attemptStartedAt: workflowRun.run_started_at,
       completedAt,
       serviceId: service.id,
       commitSha,

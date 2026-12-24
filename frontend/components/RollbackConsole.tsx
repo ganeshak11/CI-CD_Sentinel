@@ -1,20 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import { createPortal } from "react-dom";
-import {
-  getDeploymentRCA,
-  getRollbackPreview,
-  triggerRedeploy,
-  triggerRollback,
-} from "@/services/api";
-import { RiskLevel, RollbackPreview } from "@/types/rca";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { RiskLevelMark } from "@/components/Status";
+import { getDeploymentRCA, getRollbackPreview, triggerRedeploy, triggerRollback } from "@/services/api";
+import { RollbackPreview } from "@/types/rca";
+import { dateTime, errorText, shortSha } from "@/utils/format";
 
-const riskColor: Record<RiskLevel, string> = {
-  low: "var(--green)",
-  medium: "var(--yellow)",
-  high: "var(--red)",
-};
+/** A native dialog: it traps focus and closes on Escape by itself. */
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => ref.current?.showModal(), []);
+  return (
+    <dialog ref={ref} aria-label={title} onClose={onClose}>
+      <h2>{title}</h2>
+      {children}
+    </dialog>
+  );
+}
 
 export default function RollbackConsole({
   deploymentId,
@@ -23,8 +25,9 @@ export default function RollbackConsole({
   deploymentId: string;
   onTriggered: () => void;
 }) {
+  const [open, setOpen] = useState<"rollback" | "redeploy" | null>(null);
   const [preview, setPreview] = useState<RollbackPreview | null>(null);
-  const [targetSha, setTargetSha] = useState("Not available");
+  const [target, setTarget] = useState<{ sha: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -35,103 +38,83 @@ export default function RollbackConsole({
     try {
       await action();
     } catch (err) {
-      setPreview(null);
-      setNotice({ text: err instanceof Error ? err.message : "Request failed", ok: false });
+      setOpen(null);
+      setNotice({ text: errorText(err, "The request failed"), ok: false });
     } finally {
       setBusy(false);
     }
   }
 
-  function openPreview() {
+  const openPreview = () =>
     run(async () => {
       const result = await getRollbackPreview(deploymentId);
-      // The preview has no commit SHA, so read it from the target's RCA data
-      const target = await getDeploymentRCA(result.targetDeployment.id).catch(() => null);
-      setTargetSha(target?.commit?.sha.slice(0, 7) ?? "Not available");
+      // The preview has no commit, so read it from the target's RCA data
+      const rca = await getDeploymentRCA(result.targetDeployment.id).catch(() => null);
+      setTarget(rca?.commit ?? null);
       setPreview(result);
+      setOpen("rollback");
     });
-  }
 
-  function confirmRollback() {
+  const confirm = (action: (id: string) => Promise<unknown>, done: string) =>
     run(async () => {
-      await triggerRollback(deploymentId);
-      setPreview(null);
-      setNotice({ text: "Rollback triggered.", ok: true });
+      await action(deploymentId);
+      setOpen(null);
+      setNotice({ text: done, ok: true });
       onTriggered();
     });
-  }
-
-  function redeploy() {
-    if (!window.confirm("Redeploy the same commit?")) return;
-    run(async () => {
-      await triggerRedeploy(deploymentId);
-      setNotice({ text: "Redeploy triggered.", ok: true });
-      onTriggered();
-    });
-  }
 
   return (
-    <div className="border rounded p-4 shadow">
-      <h2 className="font-bold text-lg">Rollback Console</h2>
-
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <button type="button" onClick={openPreview} disabled={busy}>
-          Preview Rollback
-        </button>
-        <button type="button" onClick={redeploy} disabled={busy}>
-          Redeploy Same Commit
-        </button>
+    <section className="panel">
+      <header><h2>Recover</h2></header>
+      <div className="body">
+        <div className="actions">
+          <button type="button" className="primary" onClick={openPreview} disabled={busy}>Roll back…</button>
+          <button type="button" onClick={() => setOpen("redeploy")} disabled={busy}>Redeploy…</button>
+        </div>
+        {notice && <p role="status" className={`notice ${notice.ok ? "ok" : "bad"}`}>{notice.text}</p>}
       </div>
 
-      {notice && (
-        <p role="status" style={{ color: notice.ok ? "var(--green)" : "var(--red)" }}>
-          {notice.text}
-        </p>
+      {open === "rollback" && preview && (
+        <Dialog title="Roll back to the last working deployment?" onClose={() => setOpen(null)}>
+          <dl className="list">
+            <dt>Restores</dt>
+            <dd>{target ? <><code>{shortSha(target.sha)}</code> {target.message.split("\n")[0]}</> : "Commit not available"}</dd>
+            <dt>Deployed</dt><dd>{dateTime(preview.targetDeployment.startedAt)}</dd>
+            <dt>Also affects</dt>
+            <dd>{preview.dependentServices.map((s) => s.name).join(", ") || "No other services"}</dd>
+            <dt>Risk</dt>
+            <dd><RiskLevelMark level={preview.riskLevel} /> <span className="muted small">{preview.reason}</span></dd>
+          </dl>
+          <div className="actions">
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => confirm(triggerRollback, "Rollback started on GitHub.")}
+            >
+              Roll back
+            </button>
+            <button type="button" onClick={() => setOpen(null)} disabled={busy}>Cancel</button>
+          </div>
+        </Dialog>
       )}
 
-      {/* Rendered into <body> so that other cards cannot cover the popup */}
-      {preview &&
-        createPortal(
-          <div
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 100,
-              background: "rgba(0, 0, 0, 0.7)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 16,
-            }}
-          >
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Rollback preview"
-              style={{ background: "var(--bg-card)", padding: 24, borderRadius: 12, width: 420 }}
+      {open === "redeploy" && (
+        <Dialog title="Redeploy the same commit?" onClose={() => setOpen(null)}>
+          <p>GitHub will run this workflow again with the same code.</p>
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => confirm(triggerRedeploy, "Redeploy started on GitHub.")}
             >
-              <h2 className="font-bold text-lg">Rollback Preview</h2>
-              <p>Target commit: {targetSha}</p>
-              <p>Date: {new Date(preview.targetDeployment.startedAt).toLocaleString()}</p>
-              <p>Status: {preview.targetDeployment.conclusion}</p>
-              <p>
-                Affected services:{" "}
-                {preview.dependentServices.map((s) => s.name).join(", ") || "None"}
-              </p>
-              <p style={{ color: riskColor[preview.riskLevel] }}>Risk: {preview.riskLevel} ({preview.reason})</p>
-
-              <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
-                <button type="button" onClick={confirmRollback} disabled={busy}>
-                  Confirm Rollback
-                </button>
-                <button type="button" onClick={() => setPreview(null)} disabled={busy}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-    </div>
+              Redeploy
+            </button>
+            <button type="button" onClick={() => setOpen(null)} disabled={busy}>Cancel</button>
+          </div>
+        </Dialog>
+      )}
+    </section>
   );
 }
