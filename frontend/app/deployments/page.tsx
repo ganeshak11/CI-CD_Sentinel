@@ -5,28 +5,9 @@ import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import { getDeployments } from "@/services/api";
 import { CommitInfo, DeploymentSummary } from "@/types/rca";
+import { getBadge } from "@/utils/badge";
 
 type DeploymentRow = DeploymentSummary & { commit: CommitInfo | null };
-
-function getBadge({ conclusion, status }: DeploymentRow) {
-  // A finished run has a conclusion; a running one only has a status
-  switch (conclusion ?? status) {
-    case "success":
-      return "🟢 Success";
-    case "failure":
-      return "🔴 Failure";
-    case "in_progress":
-      return "🟡 In Progress";
-    case "timed_out":
-      return "🔴 Timed Out";
-    case "skipped":
-      return "⚪ Skipped";
-    case "cancelled":
-      return "⚫ Cancelled";
-    default:
-      return "⚪ Unknown";
-  }
-}
 
 export default function DeploymentsPage() {
   const [deployments, setDeployments] = useState<DeploymentRow[]>([]);
@@ -82,7 +63,7 @@ export default function DeploymentsPage() {
                 <td>{deployment.id}</td>
                 <td>{deployment.branch}</td>
                 <td>{deployment.commit?.sha.slice(0, 7) ?? "-"}</td>
-                <td>{getBadge(deployment)}</td>
+                <td>{getBadge(deployment.conclusion, deployment.status)}</td>
                 <td>{new Date(deployment.startedAt).toLocaleString()}</td>
                 <td>{deployment.duration === null ? "-" : `${deployment.duration}s`}</td>
               </tr>
