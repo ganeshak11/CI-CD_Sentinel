@@ -42,12 +42,13 @@ describeDb('V2 graph queries (Neo4j)', () => {
   afterEach(() =>
     executeQuery(
       `MATCH (s:Service) WHERE s.id IN $ids
+       OPTIONAL MATCH (s)-[:HAS_HEALTH]->(h:HealthCheck)
        OPTIONAL MATCH (d:Deployment)-[:DEPLOYED_TO]->(s)
        OPTIONAL MATCH (d)-[:TRIGGERED_ROLLBACK]->(r:Rollback)
        OPTIONAL MATCH (d)-[:CAUSED_ERROR]->(e:ErrorPattern)
        OPTIONAL MATCH (d)-[:BASED_ON]->(c:Commit)
        OPTIONAL MATCH (c)-[:CHANGED_FILE]->(f:File)
-       DETACH DELETE r, e, f, c, d, s`,
+       DETACH DELETE r, e, f, c, h, d, s`,
       { ids: [serviceId, dependentId] }
     )
   );
@@ -143,6 +144,19 @@ describeDb('V2 graph queries (Neo4j)', () => {
 
     await graph.replaceErrorPatterns(first.id, []);
     expect((await graph.getDeploymentWithRCA(first.id))?.errorPatterns).toEqual([]);
+  });
+
+  it('reports the latest health and deployment, also for a service never deployed', async () => {
+    await graph.createHealthCheck(serviceId, 'unhealthy', 500, 10, 'HTTP 500');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await graph.createHealthCheck(serviceId, 'healthy', 200, 10, null);
+    const undeployed = await graph.getServiceById(serviceId);
+    expect(undeployed).toMatchObject({ latestDeployment: null, latestHealth: { status: 'healthy' } });
+
+    await deploy(1, 'success');
+    const newest = await deploy(2, 'failure');
+    const listed = (await graph.getAllServices()).find((s) => s.id === serviceId);
+    expect(listed).toMatchObject({ latestDeployment: { id: newest.id }, latestHealth: { status: 'healthy' } });
   });
 
   it('finds services that depend on this one', async () => {

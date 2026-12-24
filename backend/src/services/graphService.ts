@@ -36,6 +36,23 @@ import {
 // ─── Service Queries ──────────────────────────────────────────────────────────
 
 /**
+ * Adds `latestDeployment` and `latestHealth` to a matched service `s`.
+ * Health is read from the service itself, not through its deployments: checks
+ * start as soon as a service is registered, before it is ever deployed.
+ */
+const LATEST_DEPLOYMENT_AND_HEALTH = `
+    CALL {
+      WITH s
+      OPTIONAL MATCH (d:Deployment)-[:DEPLOYED_TO]->(s)
+      RETURN d AS latestDeployment ORDER BY d.startedAt DESC LIMIT 1
+    }
+    CALL {
+      WITH s
+      OPTIONAL MATCH (s)-[:HAS_HEALTH]->(h:HealthCheck)
+      RETURN h AS latestHealth ORDER BY h.checkedAt DESC LIMIT 1
+    }`;
+
+/**
  * Create or retrieve a :Service node.
  * Uses MERGE on `name` to prevent duplicate registrations.
  *
@@ -129,11 +146,7 @@ export async function findServicesByRepo(repoFullName: string): Promise<Service[
 export async function getServiceById(id: string): Promise<ServiceWithHealth | null> {
   const query = `
     MATCH (s:Service { id: $id })
-    OPTIONAL MATCH (d:Deployment)-[:DEPLOYED_TO]->(s)
-    OPTIONAL MATCH (d)-[:HAS_HEALTH]->(h:HealthCheck)
-    WITH s, d, h
-    ORDER BY d.startedAt DESC, h.checkedAt DESC
-    WITH s, collect(d)[0] AS latestDeployment, collect(h)[0] AS latestHealth
+    ${LATEST_DEPLOYMENT_AND_HEALTH}
     RETURN s, latestDeployment, latestHealth
   `;
 
@@ -155,11 +168,7 @@ export async function getServiceById(id: string): Promise<ServiceWithHealth | nu
 export async function getAllServices(): Promise<ServiceWithHealth[]> {
   const query = `
     MATCH (s:Service)
-    OPTIONAL MATCH (d:Deployment)-[:DEPLOYED_TO]->(s)
-    OPTIONAL MATCH (d)-[:HAS_HEALTH]->(h:HealthCheck)
-    WITH s, d, h
-    ORDER BY d.startedAt DESC, h.checkedAt DESC
-    WITH s, collect(d)[0] AS latestDeployment, collect(h)[0] AS latestHealth
+    ${LATEST_DEPLOYMENT_AND_HEALTH}
     RETURN s, latestDeployment, latestHealth
     ORDER BY s.name ASC
   `;
