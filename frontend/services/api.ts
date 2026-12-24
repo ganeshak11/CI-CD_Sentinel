@@ -1,3 +1,10 @@
+import {
+  DeploymentLogs,
+  RCAResult,
+  RedeployResult,
+  Rollback,
+  RollbackPreview,
+} from "@/types/rca";
 import { Service } from "@/types/service";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -72,4 +79,36 @@ export async function createService(data: {
 
   const json = await response.json();
   return json.data;
+}
+
+// V2: shared request helper for the deployment endpoints
+async function deploymentRequest<T>(path: string, method: "GET" | "POST" = "GET"): Promise<T> {
+  const response = await fetch(`${API_URL}/api/deployments/${path}`, { method });
+  const json = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(json.error || `Request failed (${response.status})`);
+  }
+
+  return json.data;
+}
+
+export function getDeploymentRCA(id: string) {
+  return deploymentRequest<RCAResult>(`${id}/rca`);
+}
+
+export function getDeploymentLogs(id: string) {
+  return deploymentRequest<DeploymentLogs>(`${id}/logs`);
+}
+
+export function getRollbackPreview(id: string) {
+  return deploymentRequest<RollbackPreview>(`${id}/rollback-preview`);
+}
+
+export function triggerRollback(id: string) {
+  return deploymentRequest<Rollback>(`${id}/rollback`, "POST");
+}
+
+export function triggerRedeploy(id: string) {
+  return deploymentRequest<RedeployResult>(`${id}/redeploy`, "POST");
 }
