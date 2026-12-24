@@ -16,7 +16,13 @@ const riskColor: Record<RiskLevel, string> = {
   high: "var(--red)",
 };
 
-export default function RollbackConsole({ deploymentId }: { deploymentId: string }) {
+export default function RollbackConsole({
+  deploymentId,
+  onTriggered,
+}: {
+  deploymentId: string;
+  onTriggered: () => void;
+}) {
   const [preview, setPreview] = useState<RollbackPreview | null>(null);
   const [targetSha, setTargetSha] = useState("Not available");
   const [busy, setBusy] = useState(false);
@@ -51,6 +57,7 @@ export default function RollbackConsole({ deploymentId }: { deploymentId: string
       await triggerRollback(deploymentId);
       setPreview(null);
       setNotice({ text: "Rollback triggered.", ok: true });
+      onTriggered();
     });
   }
 
@@ -59,6 +66,7 @@ export default function RollbackConsole({ deploymentId }: { deploymentId: string
     run(async () => {
       await triggerRedeploy(deploymentId);
       setNotice({ text: "Redeploy triggered.", ok: true });
+      onTriggered();
     });
   }
 
@@ -110,7 +118,7 @@ export default function RollbackConsole({ deploymentId }: { deploymentId: string
                 Affected services:{" "}
                 {preview.dependentServices.map((s) => s.name).join(", ") || "None"}
               </p>
-              <p style={{ color: riskColor[preview.riskLevel] }}>Risk: {preview.riskLevel}</p>
+              <p style={{ color: riskColor[preview.riskLevel] }}>Risk: {preview.riskLevel} ({preview.reason})</p>
 
               <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
                 <button type="button" onClick={confirmRollback} disabled={busy}>

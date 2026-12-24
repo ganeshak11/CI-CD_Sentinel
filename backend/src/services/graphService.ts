@@ -36,6 +36,23 @@ import {
 // ─── Service Queries ──────────────────────────────────────────────────────────
 
 /**
+ * Adds `latestDeployment` and `latestHealth` to a matched service `s`.
+ * Health is read from the service itself, not through its deployments: checks
+ * start as soon as a service is registered, before it is ever deployed.
+ */
+const LATEST_DEPLOYMENT_AND_HEALTH = `
+    CALL {
+      WITH s
+      OPTIONAL MATCH (d:Deployment)-[:DEPLOYED_TO]->(s)
+      RETURN d AS latestDeployment ORDER BY d.startedAt DESC LIMIT 1
+    }
+    CALL {
+      WITH s
+      OPTIONAL MATCH (s)-[:HAS_HEALTH]->(h:HealthCheck)
+      RETURN h AS latestHealth ORDER BY h.checkedAt DESC LIMIT 1
+    }`;
+
+/**
  * Create or retrieve a :Service node.
  * Uses MERGE on `name` to prevent duplicate registrations.
  *
@@ -129,11 +146,7 @@ export async function findServicesByRepo(repoFullName: string): Promise<Service[
 export async function getServiceById(id: string): Promise<ServiceWithHealth | null> {
   const query = `
     MATCH (s:Service { id: $id })
-    OPTIONAL MATCH (d:Deployment)-[:DEPLOYED_TO]->(s)
-    OPTIONAL MATCH (d)-[:HAS_HEALTH]->(h:HealthCheck)
-    WITH s, d, h
-    ORDER BY d.startedAt DESC, h.checkedAt DESC
-    WITH s, collect(d)[0] AS latestDeployment, collect(h)[0] AS latestHealth
+    ${LATEST_DEPLOYMENT_AND_HEALTH}
     RETURN s, latestDeployment, latestHealth
   `;
 
@@ -155,11 +168,7 @@ export async function getServiceById(id: string): Promise<ServiceWithHealth | nu
 export async function getAllServices(): Promise<ServiceWithHealth[]> {
   const query = `
     MATCH (s:Service)
-    OPTIONAL MATCH (d:Deployment)-[:DEPLOYED_TO]->(s)
-    OPTIONAL MATCH (d)-[:HAS_HEALTH]->(h:HealthCheck)
-    WITH s, d, h
-    ORDER BY d.startedAt DESC, h.checkedAt DESC
-    WITH s, collect(d)[0] AS latestDeployment, collect(h)[0] AS latestHealth
+    ${LATEST_DEPLOYMENT_AND_HEALTH}
     RETURN s, latestDeployment, latestHealth
     ORDER BY s.name ASC
   `;
@@ -390,13 +399,15 @@ export async function getDeploymentById(
 export async function getDeployments(
   serviceId?: string,
   limit = 50,
-  offset = 0
+  offset = 0,
+  failedOnly = false
 ): Promise<DeploymentWithCommit[]> {
   const serviceFilter = serviceId ? 'AND d.serviceId = $serviceId' : '';
+  const failedFilter = failedOnly ? "AND d.conclusion IN ['failure', 'timed_out']" : '';
 
   const query = `
     MATCH (d:Deployment)
-    WHERE true ${serviceFilter}
+    WHERE true ${serviceFilter} ${failedFilter}
     OPTIONAL MATCH (d)-[:BASED_ON]->(c:Commit)
     RETURN d, c
     ORDER BY d.startedAt DESC
@@ -414,6 +425,59 @@ export async function getDeployments(
     ...(row.get('d').properties as Deployment),
     commit: row.get('c')?.properties ?? null,
   }));
+}
+
+/** Set properties on a deployment. A null value removes the property. */
+export async function updateDeployment(
+  id: string,
+  props: Partial<Pick<Deployment, 'rcaStatus' | 'riskScore' | 'riskLevel' | 'riskMethod' | 'riskFactors'>>
+): Promise<void> {
+  await executeQuery('MATCH (d:Deployment { id: $id }) SET d += $props', { id, props });
+}
+
+/** What earlier deployments say about the risk of this one (see riskService). */
+export interface RiskHistory {
+  /** Finished deployments of the service, not counting this one. */
+  deployments: number;
+  /** Whether any of the service's last 5 finished deployments failed. */
+  recentFailure: boolean;
+  /** Changed files that were part of more than 2 failed deployments. */
+  fragileFiles: string[];
+}
+
+export async function getRiskHistory(
+  deployment: Pick<Deployment, 'id' | 'serviceId' | 'startedAt'>,
+  paths: string[]
+): Promise<RiskHistory> {
+  const query = `
+    CALL {
+      MATCH (d:Deployment { serviceId: $serviceId, status: 'completed' })
+      WHERE d.id <> $id AND d.startedAt <= $startedAt
+      WITH d ORDER BY d.startedAt DESC
+      WITH collect(d.conclusion) AS conclusions
+      RETURN size(conclusions) AS deployments,
+             any(c IN conclusions[0..5] WHERE c IN ['failure', 'timed_out']) AS recentFailure
+    }
+    CALL {
+      MATCH (f:File)<-[:CHANGED_FILE]-(:Commit)<-[:BASED_ON]-(d:Deployment { serviceId: $serviceId })
+      WHERE f.path IN $paths AND d.id <> $id AND d.conclusion IN ['failure', 'timed_out']
+      WITH f.path AS path, count(DISTINCT d) AS failures
+      WHERE failures > 2
+      RETURN collect(path) AS fragileFiles
+    }
+    RETURN toFloat(deployments) AS deployments, recentFailure, fragileFiles
+  `;
+  const { records } = await executeQuery(query, {
+    id: deployment.id,
+    serviceId: deployment.serviceId,
+    startedAt: deployment.startedAt,
+    paths,
+  });
+  return {
+    deployments: records[0].get('deployments'),
+    recentFailure: records[0].get('recentFailure'),
+    fragileFiles: records[0].get('fragileFiles'),
+  };
 }
 
 // ─── Commit Queries ───────────────────────────────────────────────────────────
@@ -529,6 +593,79 @@ export async function getHealthHistory(
   return result.records.map((row) => row.get('h').properties as HealthCheck);
 }
 
+/** Health of a service since `since`, and the last status recorded before it. */
+export interface HealthSince {
+  total: number;
+  healthy: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  statusBefore: HealthStatus | null;
+}
+
+export async function getHealthSince(serviceId: string, since: string): Promise<HealthSince> {
+  const query = `
+    MATCH (s:Service { id: $serviceId })
+    CALL {
+      WITH s
+      OPTIONAL MATCH (s)-[:HAS_HEALTH]->(h:HealthCheck) WHERE h.checkedAt > $since
+      RETURN toFloat(count(h)) AS total,
+             toFloat(count(CASE WHEN h.status = 'healthy' THEN 1 END)) AS healthy,
+             min(h.checkedAt) AS firstAt, max(h.checkedAt) AS lastAt
+    }
+    CALL {
+      WITH s
+      OPTIONAL MATCH (s)-[:HAS_HEALTH]->(b:HealthCheck) WHERE b.checkedAt <= $since
+      RETURN b.status AS statusBefore ORDER BY b.checkedAt DESC LIMIT 1
+    }
+    RETURN total, healthy, firstAt, lastAt, statusBefore
+  `;
+  const { records } = await executeQuery(query, { serviceId, since });
+  if (!records.length) {
+    return { total: 0, healthy: 0, firstAt: null, lastAt: null, statusBefore: null };
+  }
+  return records[0].toObject() as HealthSince;
+}
+
+/** Health measured while a deployment was the newest one of its service. */
+export interface DeploymentHealth {
+  checks: number;
+  healthyRate: number | null; // 0.0–1.0
+  avgResponseMs: number | null;
+}
+
+export async function getDeploymentHealth(deploymentId: string): Promise<DeploymentHealth> {
+  const query = `
+    MATCH (d:Deployment { id: $deploymentId })
+    OPTIONAL MATCH (d)-[:HAS_HEALTH]->(h:HealthCheck)
+    RETURN toFloat(count(h)) AS checks,
+           avg(CASE h.status WHEN 'healthy' THEN 1.0 ELSE 0.0 END) AS healthyRate,
+           avg(h.responseTimeMs) AS avgResponseMs
+  `;
+  const { records } = await executeQuery(query, { deploymentId });
+  const health = records[0].toObject() as DeploymentHealth;
+  return health.checks ? health : { checks: 0, healthyRate: null, avgResponseMs: null };
+}
+
+/**
+ * Flag a service as needing manual intervention for a deployment, or clear the
+ * flag with null.
+ *
+ * @returns whether this changed anything, so the team is alerted only once
+ */
+export async function setIntervention(
+  serviceId: string,
+  deploymentId: string | null
+): Promise<boolean> {
+  const query = `
+    MATCH (s:Service { id: $serviceId })
+    WITH s, coalesce(s.interventionDeploymentId, '') <> coalesce($deploymentId, '') AS changed
+    SET s.interventionDeploymentId = $deploymentId
+    RETURN changed
+  `;
+  const { records } = await executeQuery(query, { serviceId, deploymentId });
+  return records[0]?.get('changed') ?? false;
+}
+
 // ─── V2: Graph Intelligence Queries (RCA & Rollback) ──────────────────────────
 
 /**
@@ -587,18 +724,26 @@ export async function replaceErrorPatterns(
     WITH DISTINCT d
     UNWIND $patterns AS pattern
     CREATE (d)-[:CAUSED_ERROR]->(e:ErrorPattern)
-    SET e = pattern
+    SET e = pattern.props
+    WITH e, pattern
+    UNWIND pattern.relatedFiles AS path
+    MERGE (f:File { path: path })
+    MERGE (e)-[:RELATED_TO_FILE]->(f)
   `;
 
   await executeQuery(query, {
     deploymentId,
     patterns: patterns.map((p) => ({
-      id: uuidv4(),
-      type: p.type,
-      message: p.message,
-      severity: p.severity,
-      confidence: p.confidence,
-      detectedAt,
+      props: {
+        id: uuidv4(),
+        type: p.type,
+        message: p.message,
+        severity: p.severity,
+        confidence: p.confidence,
+        count: p.count ?? 1,
+        detectedAt,
+      },
+      relatedFiles: p.relatedFiles ?? [],
     })),
   });
 }
@@ -612,13 +757,14 @@ export async function replaceErrorPatterns(
 export async function createFileChange(
   commitSha: string,
   filePath: string,
-  changeType: 'added' | 'modified' | 'deleted'
+  changeType: 'added' | 'modified' | 'deleted',
+  lines: { additions?: number; deletions?: number } = {}
 ): Promise<File> {
   const query = `
     MATCH (c:Commit { sha: $commitSha })
     MERGE (f:File { path: $filePath })
     MERGE (c)-[r:CHANGED_FILE]->(f)
-    SET r.changeType = $changeType
+    SET r.changeType = $changeType, r.additions = $additions, r.deletions = $deletions
     RETURN f { .path, changeType: r.changeType } AS file
   `;
 
@@ -626,6 +772,8 @@ export async function createFileChange(
     commitSha,
     filePath,
     changeType,
+    additions: lines.additions ?? null,
+    deletions: lines.deletions ?? null,
   });
 
   return result.records[0].get('file') as File;
@@ -729,7 +877,7 @@ export async function getBlockingRollback(
 
 /**
  * Record a rollback attempt and link it to the failing :Deployment.
- * Relationship: (:Deployment)-[:TRIGGERED_ROLLBACK]->(:Rollback)
+ * Relationships: (:Deployment)-[:TRIGGERED_ROLLBACK]->(:Rollback)-[:ROLLED_BACK_TO]->(:Deployment)
  */
 export async function createRollback(
   rollbackData: Omit<Rollback, 'id' | 'triggeredAt'>
@@ -746,9 +894,18 @@ export async function createRollback(
       trigger: $trigger,
       strategy: $strategy,
       targetDeploymentId: $targetDeploymentId,
-      status: $status
+      status: $status,
+      reason: $reason
     })
     MERGE (d)-[:TRIGGERED_ROLLBACK]->(r)
+    WITH d, r
+    OPTIONAL MATCH (target:Deployment { id: $targetDeploymentId })
+    FOREACH (t IN CASE WHEN target IS NULL THEN [] ELSE [target] END |
+      MERGE (r)-[:ROLLED_BACK_TO]->(t)
+    )
+    FOREACH (_ IN CASE WHEN $status = 'triggered' THEN [1] ELSE [] END |
+      SET d.rolledBackAt = $triggeredAt
+    )
     RETURN r
   `;
 
@@ -760,6 +917,7 @@ export async function createRollback(
     trigger: rollbackData.trigger,
     strategy: rollbackData.strategy,
     status: rollbackData.status,
+    reason: rollbackData.reason ?? null,
   });
 
   return result.records[0].get('r').properties as Rollback;
@@ -777,10 +935,13 @@ export async function getDeploymentWithRCA(
     OPTIONAL MATCH (d)-[:BASED_ON]->(c:Commit)
     OPTIONAL MATCH (c)-[change:CHANGED_FILE]->(f:File)
     RETURN d,
-           collect(DISTINCT e) AS errorPatterns,
+           collect(DISTINCT e {
+             .*, relatedFiles: [(e)-[:RELATED_TO_FILE]->(rf:File) | rf.path]
+           }) AS errorPatterns,
            c AS commit,
            collect(DISTINCT CASE WHEN f IS NULL THEN null ELSE
-             f { .path, changeType: coalesce(change.changeType, f.changeType) }
+             f { .path, changeType: coalesce(change.changeType, f.changeType),
+                 additions: change.additions, deletions: change.deletions }
            END) AS changedFiles
   `;
 
@@ -791,9 +952,9 @@ export async function getDeploymentWithRCA(
   const d = row.get('d').properties as Deployment;
   const commit = row.get('commit')?.properties as Commit ?? null;
   
-  const errorPatterns = row.get('errorPatterns')
-    .map((node: any) => node.properties)
-    .filter((props: any) => Object.keys(props).length > 0) as ErrorPattern[];
+  // Most certain cause first
+  const errorPatterns = (row.get('errorPatterns') as ErrorPattern[])
+    .sort((a, b) => b.confidence - a.confidence);
     
   const changedFiles = row.get('changedFiles') as File[];
 

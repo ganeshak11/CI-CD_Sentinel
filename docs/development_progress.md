@@ -24,14 +24,16 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 
 | Feature | Assignee | Status | Notes |
 |---|---|---|---|
-| Automated Rollback Engine (Re-run API) | Abdul | 🟡 In Progress | Code complete in PR #18, awaiting merge. `rerun` + `workflow_dispatch` |
+| Automated Rollback Engine (Re-run API) | Abdul | 🟢 Completed | `rerun` + `workflow_dispatch`. Fires on 3 failed checks, 5 degraded minutes, or many critical errors |
 | Rollback Graph Relationships | Ganesh | 🟢 Completed | `Rollback` node, `TRIGGERED_ROLLBACK` rel, `getLastHealthyDeployment()` |
 | LogFetchJob Pipeline (Zip Fetch & Parse) | Chinmay | 🟢 Completed | GitHub Actions log ZIP → extract → last 500 lines in Redis |
 | RCA Engine (Regex Rules & Status) | Chinmay | 🟢 Completed | 8 error pattern types, confidence scoring, `ErrorPattern` nodes |
-| RCA Panel UI | Varsha | ⚪ Not Started | Deployment detail page — error patterns, log viewer, changed files |
-| Deployment Comparison UI | Varsha | ⚪ Not Started | Rollback console — preview modal, confirm rollback, redeploy button |
-| Notification Templates (Slack/Email/PR) | Abdul | 🟡 In Progress | Slack + email code complete in PR #18, awaiting merge. PR comments not built |
-| V2 Integration & E2E Testing | Ganesh | 🟡 In Progress | Test plan written; manual testing pending |
+| RCA Panel UI | Varsha | 🟢 Completed | Deployment detail page — recommendation, error patterns, log viewer with filters, changed files |
+| Rollback Console UI | Varsha | 🟢 Completed | Preview modal, confirm rollback, redeploy button |
+| Deployment Comparison | Ganesh | 🟢 Completed | `/deployments/:id/compare` — git diff, health, new errors. Environment diff comes with V3 drift detection |
+| Risk Scoring | Ganesh | 🟢 Completed | Heuristic score; adds service history from 10 deployments on |
+| Notification Templates (Slack/Email/PR) | Abdul | 🟢 Completed | Rollbacks and manual-intervention alerts go to all three; plain failures to Slack + email |
+| V2 Integration & E2E Testing | Ganesh | 🟡 In Progress | Automated tests pass; manual testing against real GitHub pending |
 
 ---
 

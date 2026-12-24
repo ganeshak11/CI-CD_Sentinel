@@ -2,6 +2,7 @@
 
 export type Severity = "critical" | "warning" | "info";
 export type RiskLevel = "low" | "medium" | "high";
+export type RcaStatus = "pending" | "complete" | "unavailable";
 
 export interface ErrorPattern {
   id: string;
@@ -10,11 +11,15 @@ export interface ErrorPattern {
   severity: Severity;
   confidence: number; // 0.0 to 1.0
   detectedAt: string;
+  count?: number;
+  relatedFiles?: string[];
 }
 
 export interface ChangedFile {
   path: string;
   changeType: "added" | "modified" | "deleted";
+  additions?: number | null;
+  deletions?: number | null;
 }
 
 export interface CommitInfo {
@@ -35,13 +40,40 @@ export interface DeploymentSummary {
   startedAt: string;
   completedAt: string | null;
   duration?: number | null; // seconds; Neo4j omits it until the run finishes
+  rcaStatus?: RcaStatus | null; // only set for failed runs
+  riskScore?: number; // 0.0 to 1.0
+  riskLevel?: RiskLevel;
+  riskMethod?: "heuristic" | "graph-enhanced";
+  riskFactors?: string[];
+  rolledBackAt?: string | null;
 }
 
-export interface RCAResult {
+export interface DeploymentAnalysis {
   deployment: DeploymentSummary;
   errorPatterns: ErrorPattern[];
   commit: CommitInfo | null;
   changedFiles: ChangedFile[];
+}
+
+export interface RCAResult extends DeploymentAnalysis {
+  summary: {
+    status: RcaStatus | null;
+    confidence: number | null; // 0 to 100
+    recommendation: "rollback" | "fix" | null;
+    suggestedAction: string | null;
+  };
+}
+
+export interface ComparedDeployment extends DeploymentAnalysis {
+  health: { checks: number; healthyRate: number | null; avgResponseMs: number | null };
+}
+
+export interface DeploymentComparison {
+  current: ComparedDeployment;
+  previous: ComparedDeployment;
+  diff: (ChangedFile & { patch: string | null })[] | null; // null: GitHub had no diff
+  newErrorPatterns: ErrorPattern[];
+  suspectFiles: string[];
 }
 
 export interface DeploymentLogs {

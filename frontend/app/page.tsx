@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Navbar from "../components/Navbar";
-import { getDeployments, getServices } from "@/services/api";
+import { getRecentFailures, getServices } from "@/services/api";
 import { DeploymentSummary } from "@/types/rca";
 import { Service } from "@/types/service";
-import { getBadge } from "@/utils/badge";
+import RiskBadge from "@/components/RiskBadge";
+import { getBadge, getHealthBadge } from "@/utils/badge";
 
 function timeAgo(date: string) {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 60000));
@@ -25,9 +26,9 @@ export default function Dashboard() {
 
   async function loadData() {
     // Independent requests: one failing must not hide the other's data
-    const [serviceResult, deploymentResult] = await Promise.allSettled([
+    const [serviceResult, failureResult] = await Promise.allSettled([
       getServices(),
-      getDeployments(),
+      getRecentFailures(),
     ]);
     const errors: string[] = [];
 
@@ -37,10 +38,8 @@ export default function Dashboard() {
       errors.push("Failed to load services");
     }
 
-    if (deploymentResult.status === "fulfilled") {
-      const deployments: DeploymentSummary[] = deploymentResult.value;
-      // The API returns newest first
-      setFailures(deployments.filter((d) => d.conclusion === "failure").slice(0, 5));
+    if (failureResult.status === "fulfilled") {
+      setFailures(failureResult.value);
     } else {
       errors.push("Failed to load deployments");
     }
@@ -71,7 +70,6 @@ export default function Dashboard() {
         {/* null means not loaded yet; an empty grid shows a "no services" message */}
         {services && <div className="grid md:grid-cols-3 gap-4">
           {services.map((service) => {
-            const healthStatus = service.latestHealth?.status;
             const deployment = service.latestDeployment;
 
             return (
@@ -84,19 +82,20 @@ export default function Dashboard() {
                 <h2 className="font-bold text-lg">{service.name}</h2>
                 <p>{service.repoUrl}</p>
                 <p className="mt-2">
-                  Status:{" "}
-                  {healthStatus
-                    ? healthStatus === "healthy"
-                      ? "🟢 Healthy"
-                      : "🔴 Down"
-                    : "⚪ Unknown"}
+                  Status: {getHealthBadge(service.latestHealth?.status)}
                 </p>
+                {service.interventionDeploymentId && (
+                  <p style={{ color: "var(--red)" }}>
+                    ⚠️ Needs manual intervention: no safe deployment to roll back to
+                  </p>
+                )}
                 <p>
                   Last Deployment:{" "}
                   {deployment
                     ? `${getBadge(deployment.conclusion, deployment.status)} on ${deployment.branch}, ${timeAgo(deployment.startedAt)}`
                     : "No Deployments"}
                 </p>
+                {deployment && <p>Risk: <RiskBadge deployment={deployment} /></p>}
               </div>
             );
           })}
@@ -113,7 +112,8 @@ export default function Dashboard() {
               <li key={failure.id}>
                 <Link href={`/deployments/${failure.id}`}>
                   {services?.find((s) => s.id === failure.serviceId)?.name ?? "Unknown service"} on{" "}
-                  {failure.branch}, {timeAgo(failure.startedAt)}
+                  {failure.branch}, {timeAgo(failure.startedAt)} (
+                  {getBadge(failure.conclusion, failure.status)})
                 </Link>
               </li>
             ))}

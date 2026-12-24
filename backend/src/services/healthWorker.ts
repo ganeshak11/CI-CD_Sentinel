@@ -1,13 +1,16 @@
 import axios from 'axios';
 import cron from 'node-cron';
 
-import { getAllServices, createHealthCheck, getHealthHistory } from './graphService';
+import { getAllServices, createHealthCheck, getHealthHistory, setIntervention } from './graphService';
 import * as rollbackService from './rollbackService';
 import { setHealthCache } from './redisClient';
 import { ServiceWithHealth, HealthStatus } from '../types/deployment.types';
 
 const HEALTH_WORKER_CRON = '* * * * *';
 const HEALTH_CACHE_TTL_SECONDS = 90;
+
+/** A successful response at least this slow means the service is degraded. */
+const DEGRADED_RESPONSE_MS = 500;
 
 async function probeServiceHealth(service: ServiceWithHealth) {
   const checkedAt = new Date().toISOString();
@@ -30,7 +33,7 @@ async function probeServiceHealth(service: ServiceWithHealth) {
       statusCode = response.status;
 
       if (response.status >= 200 && response.status < 300) {
-        status = 'healthy';
+        status = responseTimeMs < DEGRADED_RESPONSE_MS ? 'healthy' : 'degraded';
       } else {
         error = `HTTP ${response.status}`;
       }
@@ -72,6 +75,18 @@ async function probeServiceHealth(service: ServiceWithHealth) {
       }
     } catch (err) {
       console.error('[healthWorker] Failed to check health history or trigger rollback:', err);
+    }
+  }
+
+  if (status === 'degraded') {
+    await rollbackService.rollbackIfDegraded(service.id);
+  }
+
+  if (status === 'healthy' && service.interventionDeploymentId) {
+    try {
+      await setIntervention(service.id, null);
+    } catch (err) {
+      console.error('[healthWorker] Failed to clear the intervention flag for', service.id, err);
     }
   }
 

@@ -1,11 +1,14 @@
 /**
  * rollbackService.ts
  *
- * Tier 1 — Automatic: healthWorker calls triggerAutoRollback() after 3
- * consecutive unhealthy checks.
- * Tier 2 — Manual: triggerManualRollback() via the API.
+ * Automatic rollbacks go through triggerAutoRollback(), when:
+ *  - 3 consecutive health checks fail (healthWorker), or
+ *  - the service has been degraded for 5 minutes since the deployment, or
+ *  - the deployment logged more than 10 critical errors and the service is not
+ *    healthy, which saves waiting for the 3 checks.
+ * Manual ones go through triggerManualRollback(), via the API.
  *
- * Both restore the last successful deployment that came before the failing one
+ * All restore the last successful deployment that came before the failing one
  * using the service's rollback strategy:
  *  - rerun (default): re-run that deployment's workflow run.
  *  - workflow_dispatch: start its workflow with the commit to deploy as the
@@ -15,10 +18,17 @@
 import axios from 'axios';
 import * as graphService from './graphService';
 import * as notificationService from './notificationService';
-import { Deployment, Rollback, RollbackStrategy, Service } from '../types/deployment.types';
+import { Deployment, DeploymentWithRCA, ErrorPattern, Rollback, RollbackStrategy, Service } from '../types/deployment.types';
 
 /** Minimum gap between automatic rollback attempts for one service. */
 export const AUTO_ROLLBACK_COOLDOWN_MS = 15 * 60 * 1000;
+
+/** How long a service may stay degraded after a deployment. */
+export const DEGRADED_LIMIT_MS = 5 * 60 * 1000;
+
+/** Critical errors count only this soon after the deployment finished. */
+const CRITICAL_ERROR_WINDOW_MS = 5 * 60 * 1000;
+const CRITICAL_ERROR_LIMIT = 10;
 
 /** An expected failure, carrying the HTTP status the API should answer with. */
 export class RollbackError extends Error {
@@ -50,11 +60,13 @@ const errorMessage = (err: unknown) => (err instanceof Error ? err.message : Str
  *
  * @param serviceId The unhealthy service
  * @param unhealthySince Time of the oldest check in the unhealthy streak
+ * @param reason Why, for the record and the alerts
  * @returns true only if GitHub accepted the rollback
  */
 export async function triggerAutoRollback(
   serviceId: string,
-  unhealthySince: string
+  unhealthySince: string,
+  reason = '3 consecutive health check failures'
 ): Promise<boolean> {
   try {
     const service = await graphService.getServiceById(serviceId);
@@ -89,13 +101,77 @@ export async function triggerAutoRollback(
     const target = await graphService.getRollbackTarget(failing.id);
     if (!target) {
       console.warn(`[rollbackService] No healthy deployment found for service ${service.name}. Skipping auto-rollback.`);
+      // Only the first time, or every failed check would send another alert
+      if (await graphService.setIntervention(serviceId, failing.id)) {
+        await notificationService.sendInterventionAlert(service, failing, reason, await loadRCA(failing.id));
+      }
       return false;
     }
 
-    const rollback = await performRollback(service, failing, target, 'automatic');
+    const rollback = await performRollback(service, failing, target, 'automatic', reason);
     return rollback.status === 'triggered';
   } catch (err) {
     console.error('[rollbackService] Unexpected error in triggerAutoRollback:', errorMessage(err));
+    return false;
+  }
+}
+
+/**
+ * Roll back if the service was healthy before its current deployment and has
+ * been degraded or worse ever since, for at least 5 minutes. A service that was
+ * always slow is left alone. Never throws.
+ */
+export async function rollbackIfDegraded(serviceId: string): Promise<boolean> {
+  try {
+    const current = await graphService.getCurrentDeployment(serviceId);
+    if (!current?.completedAt) return false;
+
+    // Stored check times have milliseconds; GitHub's do not
+    const completedAt = new Date(current.completedAt).toISOString();
+    const health = await graphService.getHealthSince(serviceId, completedAt);
+    if (health.statusBefore !== 'healthy' || health.healthy > 0 || !health.firstAt || !health.lastAt) {
+      return false;
+    }
+    const duration = new Date(health.lastAt).getTime() - new Date(health.firstAt).getTime();
+    if (duration < DEGRADED_LIMIT_MS) return false;
+
+    return await triggerAutoRollback(serviceId, health.firstAt, 'Degraded for over 5 minutes since the deployment');
+  } catch (err) {
+    console.error('[rollbackService] Unexpected error in rollbackIfDegraded:', errorMessage(err));
+    return false;
+  }
+}
+
+/**
+ * Roll back right after a failed deployment that logged many critical errors,
+ * if the service is also not healthy. A failed build alone usually means that
+ * nothing was deployed, so there would be nothing to undo. Never throws.
+ */
+export async function rollbackOnCriticalErrors(
+  deployment: Deployment,
+  patterns: Pick<ErrorPattern, 'severity' | 'count'>[]
+): Promise<boolean> {
+  try {
+    const critical = patterns
+      .filter((p) => p.severity === 'critical')
+      .reduce((sum, p) => sum + (p.count ?? 1), 0);
+    const age = Date.now() - new Date(deployment.completedAt ?? 0).getTime();
+    if (critical <= CRITICAL_ERROR_LIMIT || age > CRITICAL_ERROR_WINDOW_MS) return false;
+
+    const [service, current] = await Promise.all([
+      graphService.getServiceById(deployment.serviceId),
+      graphService.getCurrentDeployment(deployment.serviceId),
+    ]);
+    const health = service?.latestHealth;
+    if (current?.id !== deployment.id || !health || health.status === 'healthy') return false;
+    // A check from before the deployment finished says nothing about it
+    if (new Date(health.checkedAt).getTime() < new Date(deployment.completedAt!).getTime()) return false;
+
+    return await triggerAutoRollback(
+      deployment.serviceId, health.checkedAt, `${critical} critical errors, and the service is ${health.status}`
+    );
+  } catch (err) {
+    console.error('[rollbackService] Unexpected error in rollbackOnCriticalErrors:', errorMessage(err));
     return false;
   }
 }
@@ -111,7 +187,7 @@ export async function triggerAutoRollback(
 export async function triggerManualRollback(deploymentId: string): Promise<Rollback> {
   const { deployment, service } = await loadDeployment(deploymentId);
   const target = await requireRollbackTarget(deploymentId);
-  return performRollback(service, deployment, target, 'manual');
+  return performRollback(service, deployment, target, 'manual', 'Requested from the dashboard or API');
 }
 
 /**
@@ -178,7 +254,8 @@ async function performRollback(
   service: Service,
   failing: Deployment,
   target: Deployment,
-  trigger: Rollback['trigger']
+  trigger: Rollback['trigger'],
+  reason: string
 ): Promise<Rollback> {
   const strategy: RollbackStrategy = service.rollbackStrategy || 'rerun';
   let status: Rollback['status'] = 'triggered';
@@ -200,16 +277,37 @@ async function performRollback(
     trigger,
     strategy,
     status,
+    reason,
   });
   console.log(`[rollbackService] Recorded ${trigger} rollback ${rollback.id} of ${service.name}: ${status}`);
 
-  // Both senders catch and log their own errors
-  await notificationService.sendRollbackAlert(rollback, service, target);
-  if (process.env.ALERT_EMAIL) {
-    await notificationService.sendRollbackEmail(rollback, service, target, process.env.ALERT_EMAIL);
+  if (status === 'triggered' && service.interventionDeploymentId) {
+    await graphService.setIntervention(service.id, null).catch((err) => {
+      console.error(`[rollbackService] Failed to clear the intervention flag: ${errorMessage(err)}`);
+    });
   }
 
+  // The senders catch and log their own errors
+  const rca = await loadRCA(failing.id);
+  await Promise.all([
+    notificationService.sendRollbackAlert(rollback, service, target, rca),
+    process.env.ALERT_EMAIL
+      ? notificationService.sendRollbackEmail(rollback, service, target, process.env.ALERT_EMAIL, rca)
+      : undefined,
+    notificationService.sendRollbackComment(rollback, service, target, rca),
+  ]);
+
   return rollback;
+}
+
+/** RCA data only enriches the alerts, so failing to load it must not stop them. */
+async function loadRCA(deploymentId: string): Promise<DeploymentWithRCA | null> {
+  try {
+    return (await graphService.getDeploymentWithRCA(deploymentId)) ?? null;
+  } catch (err) {
+    console.error(`[rollbackService] Failed to load the RCA for the alerts: ${errorMessage(err)}`);
+    return null;
+  }
 }
 
 /** axios config for GitHub calls. axios rejects on any non-2xx response. */

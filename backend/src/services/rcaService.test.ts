@@ -9,7 +9,7 @@
  *  - fetchLogs failure does NOT crash the webhook
  */
 
-import { analyzeLog } from './rcaService';
+import { analyzeLog, summarizeRCA } from './rcaService';
 import { matchLine, BUILD_FAILURE } from '../utils/errorPatterns';
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
@@ -423,5 +423,35 @@ describe('webhook resilience', () => {
   test('analyzeLog does not throw on null input', () => {
     expect(() => analyzeLog(null as any)).not.toThrow();
     expect(analyzeLog(null as any)).toEqual([]);
+  });
+});
+
+describe('RCA details', () => {
+  it('counts matches and links changed files mentioned next to the error', () => {
+    const log = [
+      'Error: connect ECONNREFUSED 127.0.0.1:5432', '    at connect (src/config/database.ts:12:3)',
+      'Error: connect ECONNREFUSED 127.0.0.1:5432', ...Array(20).fill('ok'), 'done src/other.ts',
+    ].join('\n');
+    const paths = ['backend/src/config/database.ts', 'src/other.ts', 'src/config/database.tsx'];
+    expect(analyzeLog(log, paths)).toEqual([
+      expect.objectContaining({ type: 'network_error', count: 2, relatedFiles: ['backend/src/config/database.ts'] }),
+    ]);
+  });
+
+  it('is sure about a JavaScript heap out of memory error', () => {
+    expect(analyzeLog('FATAL ERROR: JavaScript heap out of memory')[0]).toMatchObject({ type: 'oom_kill', confidence: 0.9 });
+  });
+
+  it('recommends a rollback for the most serious error, not the most certain one', () => {
+    const base = { id: 'e', message: '', detectedAt: '' };
+    const rca = {
+      deployment: { rcaStatus: 'complete' }, commit: null, changedFiles: [],
+      errorPatterns: [
+        { ...base, type: 'lint_error', severity: 'info', confidence: 0.9 },
+        { ...base, type: 'missing_secret', severity: 'critical', confidence: 0.6 },
+      ],
+    } as any;
+    expect(summarizeRCA(rca)).toMatchObject({ status: 'complete', confidence: 60, recommendation: 'rollback' });
+    expect(summarizeRCA({ ...rca, errorPatterns: [] })).toMatchObject({ confidence: null, recommendation: null });
   });
 });

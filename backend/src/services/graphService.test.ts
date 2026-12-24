@@ -272,6 +272,8 @@ describe('Graph Service', () => {
         commitSha: 'commit-sha-123',
         filePath: 'src/index.ts',
         changeType: 'modified',
+        additions: null,
+        deletions: null,
       });
       expect(result).toEqual({ path: 'src/index.ts', changeType: 'modified' });
     });
@@ -338,7 +340,7 @@ describe('Graph Service', () => {
             get: jest.fn().mockImplementation((key: string) => {
               if (key === 'd') return { properties: { id: 'dep-123' } };
               if (key === 'commit') return { properties: { sha: 'abc' } };
-              if (key === 'errorPatterns') return [{ properties: { type: 'oom_kill' } }];
+              if (key === 'errorPatterns') return [{ type: 'timeout', confidence: 0.6 }, { type: 'oom_kill', confidence: 0.9 }];
               if (key === 'changedFiles') return [{ path: 'src/main.ts', changeType: 'added' }];
               return null;
             }),
@@ -353,7 +355,7 @@ describe('Graph Service', () => {
       expect(result).toEqual({
         deployment: { id: 'dep-123' },
         commit: { sha: 'abc' },
-        errorPatterns: [{ type: 'oom_kill' }],
+        errorPatterns: [{ type: 'oom_kill', confidence: 0.9 }, { type: 'timeout', confidence: 0.6 }],
         changedFiles: [{ path: 'src/main.ts', changeType: 'added' }],
       });
     });
