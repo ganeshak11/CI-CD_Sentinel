@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { Risk, RunStatus } from "@/components/Status";
-import { CommitInfo, DeploymentSummary } from "@/types/rca";
+import { DeploymentRow } from "@/services/api";
 import { dateTime, duration, shortSha, timeAgo } from "@/utils/format";
-
-export type DeploymentRow = DeploymentSummary & { commit: CommitInfo | null };
 
 /** Without `serviceNames` (on a service's own page) the service column is left out. */
 export default function DeploymentTable({

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import DeploymentTable, { DeploymentRow } from "@/components/DeploymentTable";
-import { getDeployments, getServices } from "@/services/api";
+import DeploymentTable from "@/components/DeploymentTable";
+import { DeploymentRow, getDeployments, getServices } from "@/services/api";
 import { Service } from "@/types/service";
 import { errorText } from "@/utils/format";
 

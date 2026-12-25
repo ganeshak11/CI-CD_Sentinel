@@ -80,7 +80,7 @@ export async function handleWorkflowRun(payload: any): Promise<{ message: string
     return { message: 'Repository not registered in Service Registry. Skipped.' };
   }
 
-  let matchedServices: Service[] = [];
+  let matchedServices: Service[];
 
   if (services.length === 1) {
     // Microservice path: 1 service registered

@@ -875,6 +875,45 @@ export async function getBlockingRollback(
   return result.records[0].get('r').properties as Rollback;
 }
 
+/** A claim left behind by a crash stops counting after this long. */
+const ROLLBACK_CLAIM_MS = 5 * 60 * 1000;
+
+/**
+ * Reserve a service for one automatic rollback decision. Health checks can
+ * overlap each other and the analysis of a failed run; without this, two of
+ * them could both see "no rollback yet" and start one each.
+ *
+ * @returns a token for releaseRollback(), or null if someone else is deciding
+ */
+export async function claimRollback(serviceId: string): Promise<string | null> {
+  const token = uuidv4();
+  // The first SET takes the write lock, so the claim is read only after any
+  // competing transaction has finished
+  const query = `
+    MATCH (s:Service { id: $serviceId })
+    SET s.rollbackLock = true
+    WITH s
+    WHERE s.rollbackClaim IS NULL OR s.rollbackClaimedAt < $staleBefore
+    SET s.rollbackClaim = $token, s.rollbackClaimedAt = $now
+    RETURN s.rollbackClaim AS token
+  `;
+  const { records } = await executeQuery(query, {
+    serviceId,
+    token,
+    now: new Date().toISOString(),
+    staleBefore: new Date(Date.now() - ROLLBACK_CLAIM_MS).toISOString(),
+  });
+  return records[0]?.get('token') ?? null;
+}
+
+export async function releaseRollback(serviceId: string, token: string): Promise<void> {
+  await executeQuery(
+    `MATCH (s:Service { id: $serviceId, rollbackClaim: $token })
+     REMOVE s.rollbackClaim, s.rollbackClaimedAt, s.rollbackLock`,
+    { serviceId, token }
+  );
+}
+
 /**
  * Record a rollback attempt and link it to the failing :Deployment.
  * Relationships: (:Deployment)-[:TRIGGERED_ROLLBACK]->(:Rollback)-[:ROLLED_BACK_TO]->(:Deployment)

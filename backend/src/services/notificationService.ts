@@ -9,7 +9,7 @@
  */
 
 import { IncomingWebhook, IncomingWebhookSendArguments } from '@slack/webhook';
-import nodemailer from 'nodemailer';
+import nodemailer, { Transporter } from 'nodemailer';
 import { Deployment, DeploymentWithRCA, Rollback, Service } from '../types/deployment.types';
 import { commentOnPullRequest } from './github.service';
 import { mainError, summarizeRCA } from './rcaService';
@@ -41,7 +41,7 @@ const emailConfig = {
   } : undefined,
 };
 
-let emailTransporter: nodemailer.Transporter | null = null;
+let emailTransporter: Transporter | null = null;
 
 try {
   emailTransporter = nodemailer.createTransport(emailConfig);

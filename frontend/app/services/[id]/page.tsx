@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import DeploymentTable, { DeploymentRow } from "@/components/DeploymentTable";
+import DeploymentTable from "@/components/DeploymentTable";
 import { Health } from "@/components/Status";
-import { getDeployments, getHealthHistory, getService } from "@/services/api";
+import { DeploymentRow, getDeployments, getHealthHistory, getService } from "@/services/api";
 import { HealthStatus } from "@/types/health";
 import { Service } from "@/types/service";
 import { dateTime, errorText, timeAgo } from "@/utils/format";

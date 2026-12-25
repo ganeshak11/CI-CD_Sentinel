@@ -585,7 +585,7 @@ SENTINEL_LICENSE_KEY=ENT-xxxx-xxxx
 | Frontend | Next.js (App Router) | 14 | Server components, file-based routing |
 | Graph Viz | react-force-graph | latest | Interactive deployment graph visualization |
 | Charts | Recharts | latest | Health timeline, response time trends |
-| Auth | NextAuth.js (GitHub OAuth) | 5.x | GitHub SSO login |
+| Auth | GitHub OAuth, handled by the backend | - | GitHub login, JWT session cookie |
 | Container | Docker + Docker Compose | — | Single-command local install |
 | CI/CD Integration | GitHub Actions | — | Webhooks + REST API |
 | Future mobile | React Native | — | Planned post-V4 |

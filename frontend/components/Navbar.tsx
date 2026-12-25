@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { getUser, logout } from "@/services/api";
 
 const links = [
   ["/", "Services"],
@@ -11,6 +13,22 @@ const links = [
 
 export default function Navbar() {
   const path = usePathname();
+  const router = useRouter();
+  const onLogin = path === "/login";
+  const [user, setUser] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!onLogin) getUser().then(({ login }) => setUser(login)).catch(() => undefined); // only a label
+  }, [onLogin]);
+
+  if (onLogin) return null;
+
+  async function handleLogout() {
+    await logout().catch(() => undefined);
+    setUser(null);
+    router.push("/login");
+  }
+
   const isCurrent = (href: string) =>
     href === "/deployments"
       ? path.startsWith(href)
@@ -29,6 +47,12 @@ export default function Navbar() {
             </Link>
           ))}
         </nav>
+        {user && (
+          <div className="account">
+            <span className="muted">{user}</span>
+            <button type="button" onClick={handleLogout}>Log out</button>
+          </div>
+        )}
       </div>
     </header>
   );

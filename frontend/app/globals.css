@@ -49,6 +49,9 @@ code { overflow-wrap: anywhere; }
 .topbar nav a { color: var(--muted); text-decoration: none; padding: 17px 0 14px; border-bottom: 3px solid transparent; }
 .topbar nav a:hover { color: var(--ink); }
 .topbar nav a[aria-current] { color: var(--ink); border-color: var(--ink); }
+.account { margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.account button { min-height: 32px; padding: 4px 10px; border-color: var(--line); }
+.login { width: min(420px, 100%); margin: 12vh auto 0; padding: 32px; }
 main { padding-block: 32px 72px; display: grid; gap: 28px; }
 .head { display: flex; justify-content: space-between; align-items: end; gap: 16px 32px; flex-wrap: wrap; }
 .head p { color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }

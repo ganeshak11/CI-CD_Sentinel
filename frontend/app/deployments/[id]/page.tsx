@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import LogViewer from "@/components/LogViewer";
@@ -26,25 +26,27 @@ export default function DeploymentDetail() {
   const [serviceName, setServiceName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const result = await getDeploymentRCA(id);
-      setRca(result);
-      setError(null);
-      // The RCA response has only the service id
-      const service = await getService(result.deployment.serviceId).catch(() => null);
-      if (service) setServiceName(service.name);
-    } catch (err) {
-      setError(errorText(err, "Could not load the deployment"));
-    }
-  }, [id]);
+  const [actions, setActions] = useState(0); // counts rollbacks and redeploys, to reload after each
 
   // Keeps running deployments, pending analysis and rollbacks up to date
   useEffect(() => {
+    async function load() {
+      try {
+        const result = await getDeploymentRCA(id);
+        setRca(result);
+        setError(null);
+        // The RCA response has only the service id
+        const service = await getService(result.deployment.serviceId).catch(() => null);
+        if (service) setServiceName(service.name);
+      } catch (err) {
+        setError(errorText(err, "Could not load the deployment"));
+      }
+    }
+
     load();
     const interval = setInterval(load, REFRESH_MS);
     return () => clearInterval(interval);
-  }, [load]);
+  }, [id, actions]);
 
   if (!rca) {
     return error ? <p className="notice bad" role="alert">{error}</p> : <p className="muted">Loading deployment…</p>;
@@ -139,7 +141,7 @@ export default function DeploymentDetail() {
         </div>
 
         <div className="stackwrap">
-          <RollbackConsole deploymentId={id} onTriggered={load} />
+          <RollbackConsole deploymentId={id} onTriggered={() => setActions((n) => n + 1)} />
 
           <section className="panel">
             <header>

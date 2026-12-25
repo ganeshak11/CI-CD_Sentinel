@@ -673,7 +673,7 @@ Sentinel requires no pre-registration. When the first webhook arrives from an un
 - Webhook signature verification (`X-Hub-Signature-256`) on all incoming events
 - GitHub secrets never stored — fetched read-only, masked in all UIs
 - JWT authentication for dashboard access
-- GitHub OAuth (NextAuth.js) for login
+- GitHub OAuth for login, limited to `ALLOWED_GITHUB_USERS`
 - Rate limiting on all public endpoints
 - Helmet.js for HTTP security headers
 
@@ -695,7 +695,7 @@ Sentinel requires no pre-registration. When the first webhook arrives from an un
 | Frontend | **Next.js (App Router)** | 14 |
 | Graph Visualization | react-force-graph | latest |
 | Charts | Recharts | latest |
-| Auth | NextAuth.js (GitHub OAuth) | 5.x |
+| Auth | GitHub OAuth, handled by the backend | - |
 | Notifications | @slack/webhook + Nodemailer | latest |
 | Container | Docker + Docker Compose | — |
 | CI/CD Integration | GitHub Actions (Webhooks + REST API) | — |
