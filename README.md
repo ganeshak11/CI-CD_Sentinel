@@ -48,7 +48,7 @@ The entire deployment lifecycle — services, deployments, commits, files, error
 | Version | Tagline | Core Value |
 |---|---|---|
 | **V1 — See Everything** | ✅ Completed | Know what's deployed and if it's healthy |
-| **V2 — Fix Faster** | 🚧 In Progress | Know what broke and recover in 60 seconds |
+| **V2 — Fix Faster** | ✅ Completed | Know what broke and recover in 60 seconds |
 | **V3 — Prevent Failures** | 🔜 Planned | Know what's risky before you push |
 | **V4 — Ship at Scale** | 🔜 Planned | Production-ready for teams |
 

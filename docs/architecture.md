@@ -629,7 +629,7 @@ Members take feature slices per version, not permanent layer ownership. This eli
 | Version | Integration Lead | V-level assignments |
 |---|---|---|
 | V1 — See Everything | Ganesh | Docker/Neo4j schema (Completed) • Webhook+Deployment nodes [TBD] • Health worker [TBD] • Dashboard shell [TBD] |
-| V2 — Fix Faster | [TBD] | Rollback engine [TBD] • LogFetchJob [TBD] • RCA engine [TBD] • RCA UI + notifications [TBD] |
+| V2 — Fix Faster (Completed) | Ganesh | Graph layer, comparison, risk scoring, login (Ganesh) • Log fetching + RCA engine (Chinmay) • Rollback engine + notifications (Abdul) • Dashboard, RCA and rollback UI (Varsha) |
 | V3 — Prevent Failures | [TBD] | Graph visualization [TBD] • PR governance [TBD] • Layer 2 risk + env drift [TBD] • Rollback preview UI [TBD] |
 | V4 — Ship at Scale | [TBD] | Helm chart + meta-demo [TBD] • License validation [TBD] • Install wizard [TBD] • Onboarding UI [TBD] |
 
