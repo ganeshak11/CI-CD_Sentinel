@@ -64,7 +64,7 @@ Each version is a complete, independently shippable product. All 4 team members 
 | **Primary Database** | **Neo4j 5.x (Community)** |
 | Cache | Redis 7 |
 | Frontend | Next.js 14 (App Router) |
-| Graph Visualization | react-force-graph |
+| Graph Visualization | Own component (SVG) |
 | Charts | Recharts |
 | Auth | GitHub OAuth, JWT session cookie |
 | Notifications | @slack/webhook + Nodemailer |

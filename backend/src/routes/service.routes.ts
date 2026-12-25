@@ -8,6 +8,7 @@
  * GET  /api/services/:id       — single service + latest deployment & health
  * POST /api/services           — register a new service
  * POST /api/services/import    — bulk import from sentinel-services.yml
+ * PUT  /api/services/:id/dependencies — replace what it depends on
  * DELETE /api/services/:id     — remove a service
  */
 
@@ -21,6 +22,7 @@ import {
   getServiceById,
   bulkCreateServices,
   deleteService,
+  setDependencies,
 } from '../services/graphService';
 import { listRepositories } from '../services/github.service';
 import { BulkServiceConfig } from '../types/deployment.types';
@@ -159,6 +161,25 @@ router.post('/import', upload.single('file'), async (req: Request, res: Response
   } catch (err) {
     console.error('[service.routes] POST /services/import error:', err);
     res.status(500).json({ error: 'Failed to import services' });
+  }
+});
+
+// ─── PUT /api/services/:id/dependencies ──────────────────────────────────────
+
+const dependenciesSchema = z.object({ dependsOn: z.array(z.string()).max(200) });
+
+router.put('/:id/dependencies', async (req: Request, res: Response) => {
+  const parsed = dependenciesSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'dependsOn must be a list of service ids' });
+  }
+  try {
+    const dependsOn = await setDependencies(req.params.id, parsed.data.dependsOn);
+    if (!dependsOn) return res.status(404).json({ error: 'Service not found' });
+    res.json({ data: { dependsOn } });
+  } catch (err) {
+    console.error('[service.routes] PUT /services/:id/dependencies error:', err);
+    res.status(500).json({ error: 'Failed to save the dependencies' });
   }
 });
 

@@ -274,6 +274,37 @@ describeDb('V2 graph queries (Neo4j)', () => {
     expect(records[0].toObject()).toEqual({ duration: expect.stringMatching(/^\d+$/), code: '200', ms: '13' });
   });
 
+  it('replaces dependencies, and follows them through other services and cycles', async () => {
+    const far = (await graph.createService({
+      name: `far-${suffix}`, repoUrl: 'acme/api', healthEndpoint: 'http://localhost/health',
+    })).id;
+    try {
+      expect(await graph.setDependencies(far, [dependentId, far, 'unknown'])).toEqual([dependentId]);
+      expect((await graph.getDependentServices(serviceId)).map((s) => s.id)).toEqual([far, dependentId]);
+      expect(await graph.getDependencies()).toEqual(expect.arrayContaining([
+        { serviceId: far, dependsOn: dependentId }, { serviceId: dependentId, dependsOn: serviceId },
+      ]));
+
+      await graph.setDependencies(serviceId, [far]); // now a cycle
+      expect((await graph.getDependentServices(serviceId)).map((s) => s.id)).toEqual([far, dependentId]);
+
+      expect(await graph.setDependencies(far, [])).toEqual([]);
+      expect((await graph.getDependentServices(serviceId)).map((s) => s.id)).toEqual([dependentId]);
+      expect(await graph.setDependencies('unknown', [])).toBeNull();
+    } finally {
+      await executeQuery('MATCH (s:Service { id: $far }) DETACH DELETE s', { far });
+    }
+  });
+
+  it('lists the rollbacks of a service', async () => {
+    const [good, bad] = [await deploy(1, 'success'), await deploy(2, 'failure')];
+    await graph.createRollback({
+      deploymentId: bad.id, targetDeploymentId: good.id, trigger: 'manual', strategy: 'rerun', status: 'failed',
+    });
+    expect(await graph.getRollbacks(serviceId)).toMatchObject([{ deploymentId: bad.id, targetDeploymentId: good.id, status: 'failed' }]);
+    expect(await graph.getRollbacks(dependentId)).toEqual([]);
+  });
+
   it('finds services that depend on this one', async () => {
     expect((await graph.getDependentServices(serviceId)).map((s) => s.id)).toEqual([dependentId]);
   });

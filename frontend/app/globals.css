@@ -137,6 +137,21 @@ details .code { border-radius: 0; }
 .bars > .degraded { background: var(--warn); }
 .bars > .unhealthy, .bars > .unknown { background: var(--bad); }
 
+/* Graph */
+.flow { overflow-x: auto; padding: 18px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+.flow svg { position: absolute; inset: 0; }
+.flow path { fill: none; stroke-linejoin: round; stroke: var(--muted); stroke-width: 1.5; }
+.flow marker path { stroke: none; fill: context-stroke; }
+.flow path.alert { stroke: var(--bad); stroke-width: 2.5; }
+.flow path.rollback { stroke: var(--link); stroke-width: 2; stroke-dasharray: 6 4; }
+.flow path.faded { opacity: 0.3; }
+.node { position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; text-align: left; overflow: hidden; }
+.node .name { font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node > .small { font-weight: 400; white-space: nowrap; }
+.node.faded { opacity: 0.5; }
+button.node:hover { border-color: var(--strong-line); background: var(--panel); }
+.node[aria-pressed="true"] { border: 2px solid var(--strong-line); padding: 7px 11px; }
+
 /* Controls */
 button, .button { font: inherit; font-weight: 500; min-height: 40px; padding: 8px 16px; border-radius: 4px; border: 1px solid var(--strong-line); background: var(--panel); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 button:hover, .button:hover { background: var(--sunken); }
@@ -174,6 +189,7 @@ dialog > * + * { margin-top: 16px; }
   main { padding-block: 24px 48px; }
   .topbar > div { gap: 0 24px; padding-top: 12px; }
   .topbar nav a { padding: 10px 0; }
+  .account { padding-block: 6px 10px; }
   thead { display: none; }
   tr { display: grid; padding: 12px 18px; border-bottom: 1px solid var(--line); gap: 4px; }
   tr:last-child { border-bottom: 0; }

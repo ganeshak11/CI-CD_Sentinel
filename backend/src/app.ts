@@ -17,6 +17,7 @@ import { applySchema } from './db/applySchema';
 // Route imports
 import authRoutes from './routes/auth.routes';
 import deploymentRoutes from './routes/deployment.routes';
+import graphRoutes from './routes/graph.routes';
 import healthRoutes from './routes/health.routes';
 import webhookRoutes from './routes/webhookRoutes';
 import serviceRoutes from './routes/service.routes';
@@ -65,6 +66,7 @@ app.use('/api', requireLogin);
 app.use('/api/services', serviceRoutes);
 app.use('/api/deployments', deploymentRoutes);
 app.use('/api/health-status', healthRoutes);
+app.use('/api/graph', graphRoutes);
 
 // ─── 404 handler ─────────────────────────────────────────────────────────────
 app.use((_req, res) => {

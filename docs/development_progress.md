@@ -48,8 +48,8 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 
 | Feature | Assignee | Status | Notes |
 |---|---|---|---|
-| Interactive Graph Visualization UI | [TBD] | ⚪ Not Started | |
-| Service Dependency Blast Radius Queries | [TBD] | ⚪ Not Started | |
+| Interactive Graph Visualization UI | Ganesh | 🟢 Completed | `/graph`: services, deployment chain with rollbacks, and failure chain from changed file to rollback |
+| Service Dependency Blast Radius Queries | Ganesh | 🟢 Completed | Follows dependencies through other services. Dependencies can be edited on the service page |
 | PR Rule Engine | [TBD] | ⚪ Not Started | From the archived `PRDv2.md` |
 | PR Feedback Comment | [TBD] | ⚪ Not Started | |
 | PR Risk Score | [TBD] | ⚪ Not Started | From the archived `PRDv2.md` |

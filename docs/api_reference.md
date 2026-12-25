@@ -161,6 +161,11 @@ Bulk import services from a YAML config file.
 - **Body:** `file` field containing a `sentinel-services.yml` file
 - **Response:** `201 Created` with the number of services created, updated and dependencies linked. `errors` lists dependencies that are not registered. If the database reports an error, nothing is saved
 
+### `PUT /api/services/:id/dependencies`
+Replace what a service depends on.
+- **Payload:** `{ "dependsOn": ["<service id>"] }`. Unknown ids and the service itself are ignored.
+- **Response:** `{ "data": { "dependsOn": ["<service id>"] } }`
+
 ### `GET /api/services/:id/env-drift` (planned for V3)
 Compare the GitHub Secrets key presence between the latest deployment and the previous one.
 
@@ -184,3 +189,19 @@ Get the real-time health status of all tracked services.
 
 ### `GET /api/health-status/:serviceId`
 Get the historical health timeline for a specific service (used for charts).
+
+---
+
+## 6. Graph
+
+### `GET /api/graph/service-dependencies`
+- **Response:** `{ "data": { "services": [{ "id", "name", "environment", "health", "affects" }], "dependencies": [{ "serviceId", "dependsOn" }] } }`
+- `affects` lists every service that depends on this one, directly or through others.
+
+### `GET /api/graph/deployment-chain/:id?limit=15`
+The latest deployments of a service (`:id` is the service, `limit` at most 50), oldest first, and all its rollbacks.
+- **Response:** `{ "data": { "service", "deployments", "rollbacks" } }`
+
+### `GET /api/graph/failure-chain/:id`
+What led to a deployment's result (`:id` is the deployment).
+- **Response:** `{ "data": { "deployment", "commit", "changedFiles", "errorPatterns", "rollbacks", "affectedServices" } }`. Each error lists its `relatedFiles`, each rollback its `target` deployment.

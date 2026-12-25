@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import Dependencies from "@/components/Dependencies";
 import DeploymentTable from "@/components/DeploymentTable";
 import { Health } from "@/components/Status";
 import { DeploymentRow, getDeployments, getHealthHistory, getService } from "@/services/api";
@@ -98,6 +99,8 @@ export default function ServicePage() {
               )}
             </div>
           </section>
+
+          <Dependencies key={id} serviceId={id} />
 
           <section className="panel">
             <header><h2>Settings</h2></header>

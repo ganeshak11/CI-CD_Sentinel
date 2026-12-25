@@ -1,3 +1,4 @@
+import { DeploymentChain, FailureChain, ServiceGraph } from "@/types/graph";
 import { HealthStatus } from "@/types/health";
 import {
   CommitInfo,
@@ -56,6 +57,22 @@ export function createService(data: {
     body: JSON.stringify(data),
   });
 }
+
+/** Replace what a service depends on. */
+export const setDependencies = (id: string, dependsOn: string[]) =>
+  request<{ dependsOn: string[] }>(`services/${id}/dependencies`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dependsOn }),
+  });
+
+export const getServiceGraph = () => request<ServiceGraph>("graph/service-dependencies");
+
+export const getDeploymentChain = (serviceId: string) =>
+  request<DeploymentChain>(`graph/deployment-chain/${serviceId}`);
+
+export const getFailureChain = (deploymentId: string) =>
+  request<FailureChain>(`graph/failure-chain/${deploymentId}`);
 
 export interface Repository {
   fullName: string;

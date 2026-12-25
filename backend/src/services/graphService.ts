@@ -992,18 +992,68 @@ export async function getDeploymentChain(
 }
 
 /**
- * Get all services that depend on the given service.
- * Used by rollbackService to calculate dependent services for rollback preview.
- *
- * @param serviceId The service ID
- * @returns Array of dependent Service objects
+ * Services that would feel a failure of the given one: those that depend on it,
+ * directly or through up to two others.
  */
 export async function getDependentServices(serviceId: string): Promise<Service[]> {
   const query = `
-    MATCH (s:Service { id: $serviceId })<-[:DEPENDS_ON]-(dep:Service)
-    RETURN dep
+    MATCH (s:Service { id: $serviceId })<-[:DEPENDS_ON*1..3]-(dep:Service)
+    WHERE dep.id <> $serviceId
+    WITH DISTINCT dep
+    RETURN dep ORDER BY dep.name
   `;
 
   const result = await executeQuery(query, { serviceId });
   return result.records.map((row) => row.get('dep').properties as Service);
+}
+
+// ─── V3: Graph views ──────────────────────────────────────────────────────────
+
+export interface Dependency {
+  serviceId: string;
+  dependsOn: string;
+}
+
+/** Every DEPENDS_ON relationship between services. */
+export async function getDependencies(): Promise<Dependency[]> {
+  const { records } = await executeQuery(`
+    MATCH (s:Service)-[:DEPENDS_ON]->(d:Service)
+    RETURN s.id AS serviceId, d.id AS dependsOn
+    ORDER BY s.name, d.name
+  `);
+  return records.map((r) => r.toObject() as Dependency);
+}
+
+/**
+ * Replace what a service depends on. Unknown ids and the service itself are
+ * ignored.
+ *
+ * @returns the ids it now depends on, or null if there is no such service
+ */
+export async function setDependencies(serviceId: string, dependsOn: string[]): Promise<string[] | null> {
+  const query = `
+    MATCH (s:Service { id: $serviceId })
+    OPTIONAL MATCH (s)-[old:DEPENDS_ON]->()
+    DELETE old
+    WITH DISTINCT s
+    CALL {
+      WITH s
+      MATCH (d:Service) WHERE d.id IN $dependsOn AND d.id <> $serviceId
+      CREATE (s)-[:DEPENDS_ON]->(d)
+      RETURN collect(d.id) AS ids
+    }
+    RETURN ids
+  `;
+  const { records } = await executeQuery(query, { serviceId, dependsOn });
+  return records[0]?.get('ids') ?? null;
+}
+
+/** Rollback attempts of a service's deployments, oldest first. */
+export async function getRollbacks(serviceId: string): Promise<Rollback[]> {
+  const { records } = await executeQuery(
+    `MATCH (:Deployment { serviceId: $serviceId })-[:TRIGGERED_ROLLBACK]->(r:Rollback)
+     RETURN r ORDER BY r.triggeredAt`,
+    { serviceId }
+  );
+  return records.map((row) => row.get('r').properties as Rollback);
 }
