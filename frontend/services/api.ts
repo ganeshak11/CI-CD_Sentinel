@@ -1,4 +1,6 @@
+import { HealthStatus } from "@/types/health";
 import {
+  CommitInfo,
   DeploymentComparison,
   DeploymentLogs,
   DeploymentSummary,
@@ -7,23 +9,58 @@ import {
   Rollback,
   RollbackPreview,
 } from "@/types/rca";
-import { HealthStatus } from "@/types/health";
 import { Service } from "@/types/service";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+export type DeploymentRow = DeploymentSummary & { commit: CommitInfo | null };
 
-export async function getServices() {
-  const response = await fetch(`${API_URL}/api/services`);
+/** Every call goes through here. Without a session, the browser goes to the login page. */
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api/${path}`, init);
+  const json = await response.json().catch(() => ({}));
 
-  if (!response.ok) {
-    throw new Error("Failed to fetch services");
+  if (response.status === 401 && window.location.pathname !== "/login") {
+    const here = window.location.pathname + window.location.search;
+    // This is no component, so there is no router to use
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign(`/login?next=${encodeURIComponent(here)}`);
+    return new Promise<T>(() => undefined); // the page is being left, so never settle
   }
-
-  const json = await response.json();
-  return json.data || [];
+  if (!response.ok) {
+    // Validation errors come per field
+    const details = json.details && Object.values(json.details as Record<string, string[]>).flat().join(". ");
+    throw new Error(details || json.error || `Request failed (${response.status})`);
+  }
+  return json.data;
 }
 
-export async function getDeployments({
+export const getUser = () => request<{ login: string }>("auth/me");
+
+export const logout = () => request<void>("auth/logout", { method: "POST" });
+
+export const getServices = () => request<Service[]>("services");
+
+export const getService = (id: string) => request<Service>(`services/${id}`);
+
+export function createService(data: {
+  name: string;
+  repoUrl: string;
+  pathFilter?: string;
+  healthEndpoint: string;
+  environment: string;
+  rollbackStrategy?: string;
+  dependencies?: string[];
+}) {
+  return request<Service>("services", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+/** The last 10 health checks, newest first. */
+export const getHealthHistory = (serviceId: string) => request<HealthStatus[]>(`health-status/${serviceId}`);
+
+export function getDeployments({
   serviceId,
   failed,
   limit,
@@ -34,102 +71,24 @@ export async function getDeployments({
   if (failed) query.set("failed", "true");
   if (limit) query.set("limit", String(limit));
   if (offset) query.set("offset", String(offset));
-  const response = await fetch(`${API_URL}/api/deployments?${query}`);
-
-  if (!response.ok) {
-    throw new Error("Failed to fetch deployments");
-  }
-
-  const json = await response.json();
-  return json.data || [];
-}
-
-export async function getService(id: string): Promise<Service> {
-  const response = await fetch(`${API_URL}/api/services/${id}`);
-  if (!response.ok) {
-    throw new Error(response.status === 404 ? "Service not found" : "Failed to fetch the service");
-  }
-  return (await response.json()).data;
-}
-
-/** The last 10 health checks, newest first. */
-export async function getHealthHistory(serviceId: string): Promise<HealthStatus[]> {
-  const response = await fetch(`${API_URL}/api/health-status/${serviceId}`);
-  if (!response.ok) throw new Error("Failed to fetch the health history");
-  return (await response.json()).data;
-}
-
-export async function createService(data: {
-  name: string;
-  repoUrl: string;
-  pathFilter?: string;
-  healthEndpoint: string;
-  environment: string;
-  rollbackStrategy?: string;
-  dependencies?: string[];
-}) {
-  const response = await fetch(
-    `${API_URL}/api/services`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(data),
-    }
-  );
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(
-      errorData.details
-        ? Object.values(errorData.details as Record<string, string[]>).flat().join(". ")
-        : errorData.error || "Failed to create service"
-    );
-  }
-
-  const json = await response.json();
-  return json.data;
-}
-
-// V2: shared request helper for the deployment endpoints
-async function deploymentRequest<T>(path: string, method: "GET" | "POST" = "GET"): Promise<T> {
-  const response = await fetch(`${API_URL}/api/deployments/${path}`, { method });
-  const json = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(json.error || `Request failed (${response.status})`);
-  }
-
-  return json.data;
-}
-
-export function getDeploymentRCA(id: string) {
-  return deploymentRequest<RCAResult>(`${id}/rca`);
+  return request<DeploymentRow[]>(`deployments?${query}`);
 }
 
 /** Newest failed or timed out deployments of all services. */
-export function getRecentFailures(limit = 5) {
-  return deploymentRequest<DeploymentSummary[]>(`?failed=true&limit=${limit}`);
-}
+export const getRecentFailures = (limit = 5) => getDeployments({ failed: true, limit });
 
 /** Compare with another deployment, by default the last working one. */
-export function compareDeployments(id: string, previousId = "last-working") {
-  return deploymentRequest<DeploymentComparison>(`${id}/compare/${previousId}`);
-}
+export const compareDeployments = (id: string, previousId = "last-working") =>
+  request<DeploymentComparison>(`deployments/${id}/compare/${previousId}`);
 
-export function getDeploymentLogs(id: string) {
-  return deploymentRequest<DeploymentLogs>(`${id}/logs`);
-}
+export const getDeploymentRCA = (id: string) => request<RCAResult>(`deployments/${id}/rca`);
 
-export function getRollbackPreview(id: string) {
-  return deploymentRequest<RollbackPreview>(`${id}/rollback-preview`);
-}
+export const getDeploymentLogs = (id: string) => request<DeploymentLogs>(`deployments/${id}/logs`);
 
-export function triggerRollback(id: string) {
-  return deploymentRequest<Rollback>(`${id}/rollback`, "POST");
-}
+export const getRollbackPreview = (id: string) => request<RollbackPreview>(`deployments/${id}/rollback-preview`);
 
-export function triggerRedeploy(id: string) {
-  return deploymentRequest<RedeployResult>(`${id}/redeploy`, "POST");
-}
+export const triggerRollback = (id: string) =>
+  request<Rollback>(`deployments/${id}/rollback`, { method: "POST" });
+
+export const triggerRedeploy = (id: string) =>
+  request<RedeployResult>(`deployments/${id}/redeploy`, { method: "POST" });

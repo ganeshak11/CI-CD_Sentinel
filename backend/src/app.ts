@@ -7,7 +7,6 @@
  */
 
 import express from 'express';
-import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
@@ -16,10 +15,13 @@ import { driver } from './db/index';
 import { applySchema } from './db/applySchema';
 
 // Route imports
+import authRoutes from './routes/auth.routes';
 import deploymentRoutes from './routes/deployment.routes';
 import healthRoutes from './routes/health.routes';
 import webhookRoutes from './routes/webhookRoutes';
 import serviceRoutes from './routes/service.routes';
+import { requireLogin, requireSameOrigin } from './middleware/auth';
+import { missingSettings } from './services/authService';
 import { startHealthWorker } from './services/healthWorker';
 
 dotenv.config();
@@ -31,15 +33,6 @@ const PORT = process.env.PORT ?? 3001;
 
 // Security headers
 app.use(helmet());
-
-// CORS — allow Next.js frontend on port 3000
-app.use(
-  cors({
-    origin: process.env.FRONTEND_URL ?? 'http://localhost:3000',
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
-);
 
 // Request logging
 app.use(morgan('dev'));
@@ -65,6 +58,10 @@ app.get('/health', (_req, res) => {
 });
 
 // ─── API Routes ───────────────────────────────────────────────────────────────
+// The dashboard forwards /api to here, so there is no cross-origin access to allow
+app.use('/api', requireSameOrigin);
+app.use('/api/auth', authRoutes);
+app.use('/api', requireLogin);
 app.use('/api/services', serviceRoutes);
 app.use('/api/deployments', deploymentRoutes);
 app.use('/api/health-status', healthRoutes);
@@ -105,6 +102,10 @@ async function start() {
     // 4. Start Express server
     app.listen(PORT, () => {
       console.log(`[Server] Sentinel backend running on http://localhost:${PORT}`);
+      const missing = missingSettings();
+      if (missing.length) {
+        console.warn(`[auth] Nobody can log in until these are set in backend/.env: ${missing.join(', ')}`);
+      }
       console.log(`[Server] Webhook endpoint: POST http://localhost:${PORT}/webhooks/github`);
     });
   } catch (err) {

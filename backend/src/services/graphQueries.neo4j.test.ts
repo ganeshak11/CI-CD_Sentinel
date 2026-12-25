@@ -230,6 +230,16 @@ describeDb('V2 graph queries (Neo4j)', () => {
     expect(d).toMatchObject({ duration: 30, startedAt: '2026-01-01T01:00:00Z' });
   });
 
+  it('gives a rollback claim to only one of many at once', async () => {
+    const claims = await Promise.all(Array.from({ length: 10 }, () => graph.claimRollback(serviceId)));
+    const won = claims.filter(Boolean);
+    expect(won).toHaveLength(1);
+    await graph.releaseRollback(serviceId, 'someone else');
+    expect(await graph.claimRollback(serviceId)).toBeNull();
+    await graph.releaseRollback(serviceId, won[0]!);
+    expect(await graph.claimRollback(serviceId)).not.toBeNull();
+  });
+
   it('finds services that depend on this one', async () => {
     expect((await graph.getDependentServices(serviceId)).map((s) => s.id)).toEqual([dependentId]);
   });

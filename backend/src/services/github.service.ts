@@ -57,7 +57,7 @@ export async function getChangedFiles(repoFullName: string, sha: string): Promis
       `[github.service] Failed to fetch changed files for ${repoFullName}@${sha}:`,
       error.response?.data || error.message
     );
-    throw new Error(`Failed to fetch commit details from GitHub API: ${error.message}`);
+    throw new Error(`Failed to fetch commit details from GitHub API: ${error.message}`, { cause: error });
   }
 }
 

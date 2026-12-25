@@ -127,13 +127,12 @@ export async function runHealthCheckCycle() {
   }
 }
 
-const healthWorker = cron.schedule(
+const healthWorker = cron.createTask(
   HEALTH_WORKER_CRON,
   async () => {
     await runHealthCheckCycle();
   },
   {
-    scheduled: false,
     timezone: 'UTC',
   }
 );

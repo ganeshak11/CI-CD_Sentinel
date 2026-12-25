@@ -15,8 +15,8 @@ export default function SetupWebhook() {
         <ol className="steps">
           <li>In the repository on GitHub, open <strong>Settings, Webhooks, Add webhook</strong>.</li>
           <li>
-            Payload URL: <code>{process.env.NEXT_PUBLIC_API_URL}/webhooks/github</code>
-            <p className="muted small">GitHub must be able to reach this address, so localhost only works through a tunnel.</p>
+            Payload URL: <code>http://your-sentinel-host:3001/webhooks/github</code>
+            <p className="muted small">This is the backend, on port 3001. GitHub must be able to reach it, so localhost only works through a tunnel.</p>
           </li>
           <li>Content type: <code>application/json</code></li>
           <li>

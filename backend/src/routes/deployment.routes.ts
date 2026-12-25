@@ -125,7 +125,9 @@ router.get('/:id/rollback-preview', async (req, res) => {
 // POST /api/deployments/:id/rollback — V2: restore the previous healthy deployment
 router.post('/:id/rollback', async (req, res) => {
   try {
-    const rollback = await rollbackService.triggerManualRollback(req.params.id);
+    const rollback = await rollbackService.triggerManualRollback(
+      req.params.id, `Requested by ${res.locals.user.login}`
+    );
     if (rollback.status === 'failed') {
       return res.status(502).json({ error: 'The rollback could not be started on GitHub. Try again.', data: rollback });
     }

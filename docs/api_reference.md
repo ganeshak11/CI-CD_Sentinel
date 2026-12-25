@@ -16,6 +16,19 @@ Receives webhook events from GitHub Actions.
 
 ---
 
+## Login
+
+Every `/api` route except these needs the session cookie, and answers `401` without it. The dashboard forwards `/api` to the backend, so browsers use the dashboard's address. Changes requested by a page from any other address get `403`.
+
+- `GET /api/auth/login?next=/path`: go to GitHub to log in
+- `GET /api/auth/github/callback`: where GitHub sends the browser back
+- `GET /api/auth/me`: `{ "data": { "login": "alice" } }`
+- `POST /api/auth/logout`
+
+Only accounts in `ALLOWED_GITHUB_USERS` can log in. Removing one ends its sessions once the backend has restarted. Webhooks use their signature instead of a login.
+
+---
+
 ## 2. Deployments
 
 ### `GET /api/deployments`

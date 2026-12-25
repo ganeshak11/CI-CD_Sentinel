@@ -29,7 +29,7 @@ function verifySignature(req: Request): boolean {
       return false;
     }
     return crypto.timingSafeEqual(signatureBuffer, digestBuffer);
-  } catch (error) {
+  } catch {
     return false;
   }
 }

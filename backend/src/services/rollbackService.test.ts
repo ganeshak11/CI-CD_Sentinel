@@ -67,6 +67,8 @@ describe('rollbackService', () => {
     graph.getCurrentDeployment.mockResolvedValue(failing);
     graph.getRollbackTarget.mockResolvedValue(target);
     graph.getBlockingRollback.mockResolvedValue(null);
+    graph.claimRollback.mockResolvedValue('claim-1');
+    graph.releaseRollback.mockResolvedValue();
     graph.createRollback.mockImplementation(async (r) => ({ ...r, id: 'rb-1', triggeredAt: AFTER_DEPLOY }));
     post.mockResolvedValue({ status: 201 });
   });
@@ -136,6 +138,19 @@ describe('rollbackService', () => {
       await triggerAutoRollback('svc-1', AFTER_DEPLOY);
       expect(graph.setIntervention).toHaveBeenCalledWith('svc-1', 'dep-bad');
       expect(notify.sendInterventionAlert).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the decision to whoever claimed it first', async () => {
+      graph.claimRollback.mockResolvedValue(null);
+      await expect(triggerAutoRollback('svc-1', AFTER_DEPLOY)).resolves.toBe(false);
+      expect(post).not.toHaveBeenCalled();
+      expect(graph.releaseRollback).not.toHaveBeenCalled();
+    });
+
+    it('releases its claim even after an error', async () => {
+      graph.getCurrentDeployment.mockRejectedValue(new Error('db down'));
+      await triggerAutoRollback('svc-1', AFTER_DEPLOY);
+      expect(graph.releaseRollback).toHaveBeenCalledWith('svc-1', 'claim-1');
     });
 
     it('never throws into the health worker', async () => {

@@ -69,7 +69,14 @@ export async function triggerAutoRollback(
   unhealthySince: string,
   reason = '3 consecutive health check failures'
 ): Promise<boolean> {
+  let claim: string | null = null;
   try {
+    claim = await graphService.claimRollback(serviceId);
+    if (!claim) {
+      console.log(`[rollbackService] Another check is already deciding on a rollback of ${serviceId}. Skipping.`);
+      return false;
+    }
+
     const service = await graphService.getServiceById(serviceId);
     if (!service) {
       console.warn(`[rollbackService] Service ${serviceId} not found. Skipping auto-rollback.`);
@@ -114,6 +121,12 @@ export async function triggerAutoRollback(
   } catch (err) {
     console.error('[rollbackService] Unexpected error in triggerAutoRollback:', errorMessage(err));
     return false;
+  } finally {
+    if (claim) {
+      await graphService.releaseRollback(serviceId, claim).catch((err) => {
+        console.error('[rollbackService] Failed to release the rollback claim:', errorMessage(err));
+      });
+    }
   }
 }
 
@@ -185,10 +198,13 @@ export async function rollbackOnCriticalErrors(
  * @returns The recorded attempt; check `status`, it is 'failed' if GitHub refused
  * @throws RollbackError if there is nothing to roll back, or to roll back to
  */
-export async function triggerManualRollback(deploymentId: string): Promise<Rollback> {
+export async function triggerManualRollback(
+  deploymentId: string,
+  reason = 'Requested from the API'
+): Promise<Rollback> {
   const { deployment, service } = await loadDeployment(deploymentId);
   const target = await requireRollbackTarget(deploymentId);
-  return performRollback(service, deployment, target, 'manual', 'Requested from the dashboard or API');
+  return performRollback(service, deployment, target, 'manual', reason);
 }
 
 /**
