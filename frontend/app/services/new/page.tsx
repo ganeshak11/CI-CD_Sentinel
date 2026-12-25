@@ -1,118 +1,111 @@
-
 "use client";
 
-import { useState } from "react";
-import { createService } from "@/services/api";
+import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { createService, getServices } from "@/services/api";
+import { Service } from "@/types/service";
+import { errorText } from "@/utils/format";
 
 export default function NewService() {
   const router = useRouter();
+  const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const [form, setForm] = useState({
-    name: "",
-    repoUrl: "",
-    pathFilter: "",
-    healthEndpoint: "",
-    environment: "development",
-    rollbackStrategy: "rerun",
-  });
+  useEffect(() => {
+    getServices().then(setServices).catch(() => undefined); // only fills an optional field
+  }, []);
 
-  async function handleSubmit(
-    e: React.FormEvent
-  ) {
-    e.preventDefault();
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const text = (name: string) => String(data.get(name) ?? "").trim();
     setError(null);
-    setLoading(true);
 
+    // Saving an existing name would overwrite that service
+    if (services.some((s) => s.name === text("name"))) {
+      setError(`A service named "${text("name")}" already exists.`);
+      return;
+    }
+
+    setSaving(true);
     try {
-      const result = await createService(form);
-      router.push(`/services/setup-webhook?id=${result.id}`);
-    } catch (err: any) {
-      setError(err.message || "Failed to create service");
-    } finally {
-      setLoading(false);
+      await createService({
+        name: text("name"),
+        // People paste the address from the browser; the API wants owner/name
+        repoUrl: text("repoUrl").replace(/^https?:\/\/github\.com\//, "").replace(/(\.git)?\/?$/, ""),
+        healthEndpoint: text("healthEndpoint"),
+        environment: text("environment"),
+        pathFilter: text("pathFilter"),
+        rollbackStrategy: text("rollbackStrategy"),
+        dependencies: data.getAll("dependencies").map(String),
+      });
+      router.push("/services/setup-webhook");
+    } catch (err) {
+      setError(errorText(err, "Could not add the service"));
+      setSaving(false);
     }
   }
 
   return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold mb-4">
-        Register Service
-      </h1>
+    <>
+      <div className="head">
+        <div><h1>Add a service</h1></div>
+        <Link className="button" href="/services/discover">Choose from GitHub</Link>
+      </div>
+      {error && <p className="notice bad" role="alert">{error}</p>}
 
-      {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-          <strong>Error:</strong> {error}
+      <form className="panel body" onSubmit={handleSubmit}>
+        <div className="field">
+          <label htmlFor="name">Name</label>
+          <input id="name" name="name" required />
         </div>
-      )}
-
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-4"
-      >
-        <input
-          placeholder="Service Name (e.g. My API)"
-          className="border p-2 w-full"
-          onChange={(e) =>
-            setForm({ ...form, name: e.target.value })
-          }
-        />
-
-        <div>
-          <input
-            placeholder="Repository (e.g. ganeshak11/CI-CD_Sentinel)"
-            className="border p-2 w-full"
-            onChange={(e) =>
-              setForm({ ...form, repoUrl: e.target.value })
-            }
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            Use <code>org/repo</code> format — not a full URL
-          </p>
+        <div className="field">
+          <label htmlFor="repoUrl">GitHub repository</label>
+          <input id="repoUrl" name="repoUrl" required aria-describedby="repo-help" />
+          <small id="repo-help">For example acme/payments, or its full address.</small>
         </div>
-
-        <input
-          placeholder="Path Filter (optional, e.g. src/)"
-          className="border p-2 w-full"
-          onChange={(e) =>
-            setForm({ ...form, pathFilter: e.target.value })
-          }
-        />
-
-        <div>
-          <input
-            placeholder="Health Endpoint (e.g. http://my-service.com/health)"
-            className="border p-2 w-full"
-            onChange={(e) =>
-              setForm({ ...form, healthEndpoint: e.target.value })
-            }
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            Must be a full URL including <code>http://</code> or <code>https://</code>
-          </p>
+        <div className="field">
+          <label htmlFor="healthEndpoint">Health URL</label>
+          <input id="healthEndpoint" name="healthEndpoint" type="url" required aria-describedby="health-help" />
+          <small id="health-help">Checked every minute. It must be reachable from the Sentinel server.</small>
         </div>
-
-        <select
-          className="border p-2 w-full"
-          onChange={(e) =>
-            setForm({ ...form, environment: e.target.value })
-          }
-        >
-          <option>development</option>
-          <option>staging</option>
-          <option>production</option>
-        </select>
-
-        <button
-          className="bg-blue-500 text-white px-4 py-2 disabled:opacity-50"
-          type="submit"
-          disabled={loading}
-        >
-          {loading ? "Creating..." : "Create Service"}
+        <div className="field">
+          <label htmlFor="environment">Environment</label>
+          <select id="environment" name="environment" defaultValue="production">
+            <option value="production">Production</option>
+            <option value="staging">Staging</option>
+            <option value="development">Development</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="rollbackStrategy">Rollback method</label>
+          <select id="rollbackStrategy" name="rollbackStrategy" aria-describedby="rollback-help">
+            <option value="rerun">Re-run the last good workflow</option>
+            <option value="workflow_dispatch">Start the workflow with a commit</option>
+          </select>
+          <small id="rollback-help">Starting with a commit needs a rollback_sha input in the workflow.</small>
+        </div>
+        <div className="field">
+          <label htmlFor="pathFilter">Path filter (optional)</label>
+          <input id="pathFilter" name="pathFilter" aria-describedby="path-help" />
+          <small id="path-help">For a repository with several services, for example services/payments/**</small>
+        </div>
+        {services.length > 0 && (
+          <fieldset>
+            <legend>Depends on (optional)</legend>
+            {services.map((s) => (
+              <label key={s.id} className="check">
+                <input type="checkbox" name="dependencies" value={s.name} /> {s.name}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <button className="primary" type="submit" disabled={saving}>
+          {saving ? "Adding…" : "Add service"}
         </button>
       </form>
-    </div>
+    </>
   );
 }

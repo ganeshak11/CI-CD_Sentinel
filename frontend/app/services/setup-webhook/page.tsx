@@ -1,44 +1,31 @@
-"use client";
+import Link from "next/link";
 
 export default function SetupWebhook() {
-  const webhookUrl = `${process.env.NEXT_PUBLIC_API_URL}/webhooks/github`;
-  const webhookSecret = process.env.NEXT_PUBLIC_WEBHOOK_SECRET || "(secret not set — check .env.local)";
-
   return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold">
-        Setup GitHub Webhook
-      </h1>
-
-      <p className="mt-4 text-sm text-gray-400">
-        Add the following to your GitHub repository under{" "}
-        <strong>Settings → Webhooks → Add webhook</strong>:
-      </p>
-
-      <div className="mt-4">
-        <p className="font-semibold">Webhook URL:</p>
-        <code className="block bg-gray-800 text-green-400 px-3 py-2 rounded mt-1 select-all">
-          {webhookUrl}
-        </code>
+    <>
+      <div className="head">
+        <div>
+          <h1>Connect GitHub</h1>
+          <p>Health checks have started. Deployments appear once GitHub can reach Sentinel.</p>
+        </div>
+        <Link className="button" href="/">Done</Link>
       </div>
 
-      <div className="mt-4">
-        <p className="font-semibold">Secret:</p>
-        <code className="block bg-gray-800 text-yellow-400 px-3 py-2 rounded mt-1 select-all">
-          {webhookSecret}
-        </code>
-      </div>
-
-      <div className="mt-4">
-        <p className="font-semibold">Content type:</p>
-        <code className="block bg-gray-800 text-blue-300 px-3 py-2 rounded mt-1">
-          application/json
-        </code>
-      </div>
-
-      <p className="mt-6 text-sm text-gray-500">
-        Make sure to select <strong>Workflow runs</strong> under "Let me select individual events".
-      </p>
-    </div>
+      <section className="panel body">
+        <ol className="steps">
+          <li>In the repository on GitHub, open <strong>Settings, Webhooks, Add webhook</strong>.</li>
+          <li>
+            Payload URL: <code>http://your-sentinel-host:3001/webhooks/github</code>
+            <p className="muted small">This is the backend, on port 3001. GitHub must be able to reach it, so localhost only works through a tunnel.</p>
+          </li>
+          <li>Content type: <code>application/json</code></li>
+          <li>
+            Secret: the value of <code>GITHUB_WEBHOOK_SECRET</code> in <code>backend/.env</code>
+            <p className="muted small">It is not shown here, because anyone who can open this page could then fake deployments.</p>
+          </li>
+          <li>Choose individual events, then select only <strong>Workflow runs</strong>.</li>
+        </ol>
+      </section>
+    </>
   );
 }

@@ -31,7 +31,7 @@ This checklist tracks the entire lifecycle of the CI-CD_Sentinel project from a 
 ## 3. Production Readiness & CI (Continuous Integration)
 *Ensuring the code is ready to be built into production artifacts.*
 
-- [ ] **Dockerfiles:** Write optimized, multi-stage Dockerfiles for the Backend (Node) and Frontend (Next.js).
+- [x] **Dockerfiles:** Write optimized, multi-stage Dockerfiles for the Backend (Node) and Frontend (Next.js).
 - [x] **CI Pipeline (Build & Test):** Create a GitHub Action (`.github/workflows/ci.yml`) that runs on every PR to `dev` and `main` to build the Docker images and run tests (ensures the build isn't broken).
 - [x] **Environment Configuration:** Ensure the production `docker-compose.yml` pulls images from the registry rather than building from local source.
 ---
@@ -63,7 +63,7 @@ This checklist tracks the entire lifecycle of the CI-CD_Sentinel project from a 
 - [ ] **First-run Wizard:** The user can access the dashboard, register their first service, and input their GitHub OAuth credentials.
 - [ ] **Service Registration — Single:** Register one service via the UI at `/services/new` (name, repo URL, health URL, environment, dependencies).
 - [ ] **Service Registration — Bulk Import:** Import a `sentinel-services.yml` via `sentinel import --file sentinel-services.yml` and verify all services appear in the dashboard.
-- [ ] **Service Registration — Auto-Discovery (V2+):** Connect GitHub Org via OAuth, see repo list, select services to track.
+- [ ] **Service Registration — From GitHub:** Open `/services/discover`, see the repo list, select services to track.
 - [ ] **Webhook Setup — Per-Repo:** Add Sentinel webhook to a single GitHub repo and verify webhook events arrive.
 - [ ] **Webhook Setup — Org-Level:** Add Sentinel webhook once at GitHub Organization level and verify events from multiple repos are correctly routed to their registered services.
 - [ ] **Health Monitoring Activation:** Confirm health worker starts polling immediately after service registration (before any deployment).

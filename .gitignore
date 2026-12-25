@@ -50,8 +50,7 @@ tmp/
 temp/
 *.tmp
 
-# Package manager
-package-lock.json
+# Package manager: npm, so package-lock.json is committed
 yarn.lock
 pnpm-lock.yaml
 

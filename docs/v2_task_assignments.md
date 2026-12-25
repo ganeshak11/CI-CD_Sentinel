@@ -4,6 +4,7 @@
 
 **Start Date:** 01/07/2026
 **Sprint Duration:** ~3 Weeks
+**Status:** ✅ Completed on 25/12/2026. A few checks on real GitHub are left, see [development_progress.md](./development_progress.md).
 
 ---
 
@@ -47,6 +48,7 @@ Understanding who blocks who is critical. Do not start Phase 2 work until Phase 
 ## PHASE 1 — 🔵 Ganesh (Graph Foundation)
 
 **Branch:** `feature/v2-graph-intelligence`
+**Status:** ✅ Completed, merged to `dev`.
 **Deadline: End of Week 1**
 **Who is blocked by this:** Everyone (Chinmay, Abdul, Varsha all depend on these functions)
 
@@ -58,13 +60,13 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
 
 ### Tasks
 
-- [ ] **Extend Schema** — add to `backend/src/db/applySchema.ts`:
+- [x] **Extend Schema** — add to `backend/src/db/applySchema.ts`:
   - `UNIQUE` constraint on `ErrorPattern.id`
   - `UNIQUE` constraint on `File.path`
   - Index on `ErrorPattern.type`, `ErrorPattern.severity`
   - Index on `Rollback.triggeredAt`
 
-- [ ] **New Types** — extend `backend/src/types/deployment.types.ts`:
+- [x] **New Types** — extend `backend/src/types/deployment.types.ts`:
   ```ts
   interface ErrorPattern {
     id: string;
@@ -91,7 +93,7 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
   }
   ```
 
-- [ ] **New graphService functions** — add to `backend/src/services/graphService.ts`:
+- [x] **New graphService functions** — add to `backend/src/services/graphService.ts`:
   - `createErrorPattern(deploymentId, pattern)` — creates `(:ErrorPattern)` + `[:CAUSED_ERROR]` from Deployment
   - `createFileChange(commitSha, filePath, changeType)` — creates `(:File)` + `[:CHANGED_FILE]` from Commit
   - `getLastHealthyDeployment(serviceId)` — returns the most recent Deployment with `conclusion = 'success'`
@@ -101,7 +103,7 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
 
 - [ ] **Integration Reviews** — Review all PRs from Chinmay, Abdul, Varsha before merging to `dev`
 
-- [ ] **V2 Test Plan** — Create `docs/v2_test_plan.md`
+- [x] **V2 Test Plan** — Create `docs/v2_test_plan.md`
 
 ### Acceptance Criteria
 - All new schema constraints are applied on `docker compose up -d` (verify with `SHOW CONSTRAINTS`)
@@ -115,10 +117,11 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
 ## PHASE 2A — 🟢 Chinmay (Log Fetcher + RCA Engine)
 
 **Branch:** `feature/v2-rca-engine`
+**Status:** ✅ Completed, merged to `dev`.
 
 ### Tasks
 
-- [ ] **Error Patterns Library** — create `backend/src/utils/errorPatterns.ts` first (no dependencies, can start immediately after Ganesh merges):
+- [x] **Error Patterns Library** — create `backend/src/utils/errorPatterns.ts` first (no dependencies, can start immediately after Ganesh merges):
   Export all 8 regex patterns as named constants:
 
   | Pattern Type | Regex Signals |
@@ -132,7 +135,7 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
   | `dependency_conflict` | `peer dep`, `ERESOLVE`, `version conflict` |
   | `lint_error` | `ESLint:`, `Prettier:`, `no-unused`, `Parsing error:` |
 
-- [ ] **Log Fetcher** — create `backend/src/services/logFetchJob.ts`:
+- [x] **Log Fetcher** — create `backend/src/services/logFetchJob.ts`:
   - `fetchLogs(repoFullName, workflowRunId)` → calls GitHub API: `GET /repos/{owner}/{repo}/actions/runs/{run_id}/logs`
   - Response is a ZIP — download and extract in-memory using `adm-zip` or `jszip`
   - Concatenate all `.txt` log files into one string
@@ -140,24 +143,24 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
   - Retry with exponential backoff (max 3 attempts — logs may not be ready immediately after a run)
   - Auth: `Authorization: Bearer ${GITHUB_TOKEN}`
 
-- [ ] **RCA Engine** — create `backend/src/services/rcaService.ts`:
+- [x] **RCA Engine** — create `backend/src/services/rcaService.ts`:
   - `analyzeLog(logText)` — returns `ErrorPattern[]` ordered by confidence DESC
   - Use patterns from `errorPatterns.ts` (not hardcoded)
   - Severity rules: `oom_kill` + `missing_secret` → `critical`; `build_failure` + `test_failure` → `warning`; others → `info`
   - Confidence: exact key phrase match → 0.9; partial → 0.6
 
-- [ ] **Wire into webhook pipeline** — update `webhookService.ts`:
+- [x] **Wire into webhook pipeline** — update `webhookService.ts`:
   After `createDeployment()`, if `conclusion === 'failure'`:
   1. Call `logFetchJob.fetchLogs(repoFullName, workflowRunId)` — non-blocking, catch errors
   2. Run `rcaService.analyzeLog(logText)` on the result
   3. For each pattern found → call `graphService.createErrorPattern(deploymentId, pattern)`
   4. For each changed file from the commit → call `graphService.createFileChange(commitSha, filePath, changeType)`
 
-- [ ] **RCA + Log API Endpoints** — add to `backend/src/routes/deployment.routes.ts`:
+- [x] **RCA + Log API Endpoints** — add to `backend/src/routes/deployment.routes.ts`:
   - `GET /api/deployments/:id/rca` → calls `graphService.getDeploymentWithRCA(id)` → returns `{ deployment, errorPatterns, commit, changedFiles }`
   - `GET /api/deployments/:id/logs` → reads from Redis key `logs:{workflowRunId}` → returns last 500 lines (empty array if not cached)
 
-- [ ] **Unit Tests** — `backend/src/services/rcaService.test.ts`:
+- [x] **Unit Tests** — `backend/src/services/rcaService.test.ts`:
   - At least 3 test cases per pattern type (24 total minimum)
   - Test that `fetchLogs` failure does NOT crash the webhook response
 
@@ -173,6 +176,7 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
 ## PHASE 2B — 🟠 Abdul (Rollback Engine + Notifications)
 
 **Branch:** `feature/v2-rollback-notifications`
+**Status:** ✅ Completed, merged to `dev`.
 
 ### Why Abdul is Phase 2 (not Phase 1)
 Abdul needs `graphService.createRollback()` and `graphService.getLastHealthyDeployment()` from Ganesh's Phase 1. The Notification service also needs to know which deployment triggered a rollback — that data model comes from Ganesh too.
@@ -182,7 +186,7 @@ The rollback engine and notification service are **independent** of Chinmay's RC
 
 ### Tasks
 
-- [ ] **Notification Service** (start here — no graph dependencies, only needs V1 data):
+- [x] **Notification Service** (start here — no graph dependencies, only needs V1 data):
   Create `backend/src/services/notificationService.ts`:
 
   **Slack** (using `@slack/webhook`):
@@ -197,7 +201,7 @@ The rollback engine and notification service are **independent** of Chinmay's RC
   **Wire into webhook pipeline** — update `webhookService.ts`:
   - After `createDeployment()`, if `conclusion === 'failure'` → call `notificationService.sendDeploymentAlert()` (non-blocking)
 
-- [ ] **Rollback Engine** — create `backend/src/services/rollbackService.ts`:
+- [x] **Rollback Engine** — create `backend/src/services/rollbackService.ts`:
 
   **Tier 1 — Automatic Rollback:**
   - In `healthWorker.ts`, after writing an `unhealthy` HealthCheck: query Neo4j for the last 3 checks for this service
@@ -214,7 +218,7 @@ The rollback engine and notification service are **independent** of Chinmay's RC
   **Tier 2 — Manual Rollback (API):**
   - `rollbackService.triggerManualRollback(deploymentId)` — same flow as auto but triggered via API
 
-- [ ] **Rollback API Endpoints** — add to `backend/src/routes/deployment.routes.ts`:
+- [x] **Rollback API Endpoints** — add to `backend/src/routes/deployment.routes.ts`:
   - `GET /api/deployments/:id/rollback-preview` — returns: target deployment, affected dependent services (via `DEPENDS_ON` traversal), risk estimate
   - `POST /api/deployments/:id/rollback` — triggers `rollbackService.triggerManualRollback()`
   - `POST /api/deployments/:id/redeploy` — re-triggers the exact same run (not a previous one)
@@ -232,33 +236,34 @@ The rollback engine and notification service are **independent** of Chinmay's RC
 ## PHASE 3 — 🟣 Varsha (Frontend Intelligence)
 
 **Branch:** `feature/v2-frontend-intelligence`
+**Status:** ✅ Completed, merged to `dev`.
 
 ### Tasks
 
-- [ ] **New API Client methods** — add to `frontend/services/api.ts`:
+- [x] **New API Client methods** — add to `frontend/services/api.ts`:
   - `getDeploymentRCA(id)` → `GET /api/deployments/:id/rca`
   - `getDeploymentLogs(id)` → `GET /api/deployments/:id/logs`
   - `getRollbackPreview(id)` → `GET /api/deployments/:id/rollback-preview`
   - `triggerRollback(id)` → `POST /api/deployments/:id/rollback`
   - `triggerRedeploy(id)` → `POST /api/deployments/:id/redeploy`
 
-- [ ] **Update Frontend Types** — add to `frontend/types/`:
+- [x] **Update Frontend Types** — add to `frontend/types/`:
   - `ErrorPattern`, `RCAResult`, `RollbackPreview` interfaces matching backend responses
 
-- [ ] **Deployment Detail Page** — create `frontend/app/deployments/[id]/page.tsx`:
+- [x] **Deployment Detail Page** — create `frontend/app/deployments/[id]/page.tsx`:
   - Fetch `GET /api/deployments/:id/rca` on load
   - **Deployment Summary card**: service name, branch, commit SHA, status badge, duration
   - **Error Patterns section**: each pattern as a card — type badge (color-coded by severity), confidence bar (0–100%), raw log message snippet
   - **Changed Files list**: each file with `added` / `modified` / `deleted` label
   - **Commit card**: SHA (first 7 chars), author, message, timestamp
 
-- [ ] **Log Viewer Panel** (within Deployment Detail page):
+- [x] **Log Viewer Panel** (within Deployment Detail page):
   - Fetch `GET /api/deployments/:id/logs`
   - Render in a scrollable dark terminal-style `<pre>` block (max height, overflow scroll)
   - Highlight lines matching error keywords in red / yellow
   - "Copy Logs" button
 
-- [ ] **Rollback Console Panel** (within Deployment Detail page):
+- [x] **Rollback Console Panel** (within Deployment Detail page):
   - **"Preview Rollback" button** → `GET /api/deployments/:id/rollback-preview` → opens a modal showing:
     - Target deployment (SHA, date, status)
     - Affected dependent services (from `DEPENDS_ON`)
@@ -266,7 +271,7 @@ The rollback engine and notification service are **independent** of Chinmay's RC
   - **"Confirm Rollback" button** (inside modal) → `POST /api/deployments/:id/rollback` → success/error toast
   - **"Redeploy Same Commit" button** → `POST /api/deployments/:id/redeploy`
 
-- [ ] **Upgrade Main Dashboard** (`frontend/app/page.tsx`):
+- [x] **Upgrade Main Dashboard** (`frontend/app/page.tsx`):
   - Service cards: add time-since-last-deploy, conclusion badge on last deployment
   - "Recent Failures" section below grid: last 5 failed deployments across all services, each linking to `/deployments/:id`
   - Clicking a service card navigates to `/services/:id` (stub page is fine)
@@ -283,7 +288,7 @@ The rollback engine and notification service are **independent** of Chinmay's RC
 
 ## Shared / Everyone
 
-- [ ] **`docs/v2_test_plan.md`** — Ganesh creates this in Phase 1
+- [x] **`docs/v2_test_plan.md`** — Ganesh creates this in Phase 1
 - [ ] **Peer Review** — every PR needs 1 team review before Ganesh approves into `dev`
 
 ---

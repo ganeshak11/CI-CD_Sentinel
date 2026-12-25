@@ -21,18 +21,21 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '18'
+        node-version: '22'
         cache: 'npm'
-        cache-dependency-path: ./backend/package.json
+        cache-dependency-path: ./backend/package-lock.json
 
     - name: Install Dependencies
-      run: npm install
+      run: npm ci
 
     - name: Run ESLint
       run: npm run lint
 
     - name: Build TypeScript
       run: npm run build
+
+    - name: Run Unit Tests
+      run: npx jest --testPathIgnorePatterns schema neo4j dist
 
   frontend-ci:
     name: Frontend Build & Lint
@@ -48,12 +51,12 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '18'
+        node-version: '22'
         cache: 'npm'
-        cache-dependency-path: ./frontend/package.json
+        cache-dependency-path: ./frontend/package-lock.json
 
     - name: Install Dependencies
-      run: npm install
+      run: npm ci
 
     - name: Run ESLint
       run: npm run lint

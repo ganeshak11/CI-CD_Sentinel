@@ -11,6 +11,8 @@ export interface Service {
   pathFilter: string;         // glob pattern for monorepo support, empty string = match all
   rollbackStrategy: RollbackStrategy;
   createdAt: string;          // ISO timestamp
+  /** Set while a deployment needs rolling back but has no safe target. */
+  interventionDeploymentId?: string | null;
 }
 
 export interface CreateServiceInput {
@@ -67,7 +69,17 @@ export interface Deployment {
   completedAt: string | null;
   duration: number | null; // seconds
   serviceId: string;
+  /** Only set for failed runs. */
+  rcaStatus?: RcaStatus | null;
+  riskScore?: number;      // 0.0–1.0
+  riskLevel?: RiskLevel;
+  riskMethod?: 'heuristic' | 'graph-enhanced';
+  riskFactors?: string[];
+  rolledBackAt?: string | null;
 }
+
+export type RcaStatus = 'pending' | 'complete' | 'unavailable';
+export type RiskLevel = 'low' | 'medium' | 'high';
 
 export interface CreateDeploymentInput {
   workflowRunId: number;
@@ -77,6 +89,8 @@ export interface CreateDeploymentInput {
   conclusion: DeploymentConclusion;
   triggeredBy: string;
   startedAt: string;
+  /** Start of the current attempt; later than startedAt for a re-run. */
+  attemptStartedAt?: string;
   completedAt?: string | null;
   serviceId: string;
   commitSha: string;
@@ -104,7 +118,7 @@ export interface CreateCommitInput {
 
 // ─── HealthCheck ─────────────────────────────────────────────────────────────
 
-export type HealthStatus = 'healthy' | 'unhealthy' | 'unknown';
+export type HealthStatus = 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
 
 export interface HealthCheck {
   id: string;
@@ -116,6 +130,47 @@ export interface HealthCheck {
   checkedAt: string; // ISO timestamp
 }
 
+// ─── RCA & Analytics (V2) ─────────────────────────────────────────────────────
+
+export interface ErrorPattern {
+  id: string;
+  type:
+    | 'build_failure'
+    | 'test_failure'
+    | 'oom_kill'
+    | 'timeout'
+    | 'missing_secret'
+    | 'network_error'
+    | 'dependency_conflict'
+    | 'lint_error';
+  message: string;
+  severity: 'critical' | 'warning' | 'info';
+  confidence: number;
+  detectedAt: string;
+  /** How many log lines matched. */
+  count?: number;
+  /** Files changed by this deployment that the log mentions next to the error. */
+  relatedFiles?: string[];
+}
+
+export interface File {
+  path: string;
+  changeType: 'added' | 'modified' | 'deleted';
+  additions?: number;
+  deletions?: number;
+}
+
+export interface Rollback {
+  id: string;
+  deploymentId: string;        // the failing deployment being rolled back
+  triggeredAt: string;
+  trigger: 'automatic' | 'manual';
+  strategy: 'rerun' | 'workflow_dispatch';
+  targetDeploymentId: string;  // the healthy deployment being restored
+  status: 'pending' | 'triggered' | 'failed';
+  reason?: string;
+}
+
 // ─── Query results ───────────────────────────────────────────────────────────
 
 export interface ServiceWithHealth extends Service {
@@ -125,4 +180,11 @@ export interface ServiceWithHealth extends Service {
 
 export interface DeploymentWithCommit extends Deployment {
   commit: Commit | null;
+}
+
+export interface DeploymentWithRCA {
+  deployment: Deployment;
+  errorPatterns: ErrorPattern[];
+  commit: Commit | null;
+  changedFiles: File[];
 }

@@ -673,7 +673,7 @@ Sentinel requires no pre-registration. When the first webhook arrives from an un
 - Webhook signature verification (`X-Hub-Signature-256`) on all incoming events
 - GitHub secrets never stored — fetched read-only, masked in all UIs
 - JWT authentication for dashboard access
-- GitHub OAuth (NextAuth.js) for login
+- GitHub OAuth for login, limited to `ALLOWED_GITHUB_USERS`
 - Rate limiting on all public endpoints
 - Helmet.js for HTTP security headers
 
@@ -695,7 +695,7 @@ Sentinel requires no pre-registration. When the first webhook arrives from an un
 | Frontend | **Next.js (App Router)** | 14 |
 | Graph Visualization | react-force-graph | latest |
 | Charts | Recharts | latest |
-| Auth | NextAuth.js (GitHub OAuth) | 5.x |
+| Auth | GitHub OAuth, handled by the backend | - |
 | Notifications | @slack/webhook + Nodemailer | latest |
 | Container | Docker + Docker Compose | — |
 | CI/CD Integration | GitHub Actions (Webhooks + REST API) | — |
@@ -862,7 +862,10 @@ CI-CD_Sentinel is built across **4 versions** using a spiral team model. Each ve
 17. Interactive deployment graph visualization (react-force-graph)
 18. Rollback impact preview (show what changes before confirmation)
 19. Service dependency graph (blast radius analysis via `DEPENDS_ON`)
-20. PR/governance checks (large diff warning, critical file alert posted to PR)
+20. PR/governance checks (large diff warning, critical file alert posted to PR), made up of:
+    - **Rule engine:** checks each pull request against rules, for example "backend code changed without tests", "environment configuration changed", "Dockerfile changed but not the build configuration", "very large pull request"
+    - **Feedback comment:** one comment per pull request with each warning and what to do about it, updated when the pull request changes
+    - **Pull request risk score:** low, medium or high before merging, from the same factors as the deployment risk score plus missing tests
 
 **V3 team feature assignments:**
 | Member | Feature |
@@ -978,12 +981,12 @@ The integration lead owns the `dev` branch health, reviews all PRs for their ver
 - [ ] `dev → main` merge made with all 4 members having committed working code
 
 ### V2 — Fix Faster
-- [ ] LogFetchJob fetches and parses GitHub Actions zip logs successfully
-- [ ] RCA panel populates within 5 seconds of viewing a failed deployment
-- [ ] Automated rollback fires within 5 minutes of health degradation (Tier 1)
-- [ ] All 3 notification channels receive rollback alert with correct payload
-- [ ] Deployment comparison shows git diff between working and broken versions
-- [ ] Risk score displayed on every new deployment (heuristic label on fresh install)
+- [x] LogFetchJob fetches and parses GitHub Actions zip logs successfully
+- [x] RCA panel populates within 5 seconds of viewing a failed deployment
+- [x] Automated rollback fires within 5 minutes of health degradation (Tier 1)
+- [x] All 3 notification channels receive rollback alert with correct payload
+- [x] Deployment comparison shows git diff between working and broken versions
+- [x] Risk score displayed on every new deployment (heuristic label on fresh install)
 
 ### V3 — Prevent Failures
 - [ ] Risk score shows `graph-enhanced` label after 10+ deployments
@@ -991,6 +994,7 @@ The integration lead owns the `dev` branch health, reviews all PRs for their ver
 - [ ] Environment drift panel shows added/removed secret keys
 - [ ] Rollback impact preview renders before confirmation step
 - [ ] PR governance check posts comment to GitHub PR
+- [ ] A pull request that breaks a rule gets a warning with a recommendation, and a risk score
 
 ### V4 — Ship at Scale
 - [ ] One-command install (`docker compose up -d`) works on a fresh VM

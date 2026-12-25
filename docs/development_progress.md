@@ -24,14 +24,23 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 
 | Feature | Assignee | Status | Notes |
 |---|---|---|---|
-| Automated Rollback Engine (Re-run API) | Abdul | ⚪ Not Started | Tier 1 auto + Tier 2 manual rollback via GitHub API |
-| Rollback Graph Relationships | Ganesh | ⚪ Not Started | `Rollback` node, `TRIGGERED_ROLLBACK` rel, `getLastHealthyDeployment()` |
-| LogFetchJob Pipeline (Zip Fetch & Parse) | Chinmay | ⚪ Not Started | GitHub Actions log ZIP → extract → last 500 lines in Redis |
-| RCA Engine (Regex Rules & Status) | Chinmay | ⚪ Not Started | 8 error pattern types, confidence scoring, `ErrorPattern` nodes |
-| RCA Panel UI | Varsha | ⚪ Not Started | Deployment detail page — error patterns, log viewer, changed files |
-| Deployment Comparison UI | Varsha | ⚪ Not Started | Rollback console — preview modal, confirm rollback, redeploy button |
-| Notification Templates (Slack/Email/PR) | Abdul | ⚪ Not Started | `@slack/webhook` + `nodemailer`, triggered on failure & rollback |
-| V2 Integration & E2E Testing | Ganesh | ⚪ Not Started | `docs/v2_test_plan.md`, PR reviews, schema migrations |
+| Automated Rollback Engine (Re-run API) | Abdul | 🟢 Completed | `rerun` + `workflow_dispatch`. Fires on 3 failed checks, 5 degraded minutes, or many critical errors |
+| Rollback Graph Relationships | Ganesh | 🟢 Completed | `Rollback` node, `TRIGGERED_ROLLBACK` rel, `getLastHealthyDeployment()` |
+| LogFetchJob Pipeline (Zip Fetch & Parse) | Chinmay | 🟢 Completed | GitHub Actions log ZIP → extract → last 500 lines in Redis |
+| RCA Engine (Regex Rules & Status) | Chinmay | 🟢 Completed | 8 error pattern types, confidence scoring, `ErrorPattern` nodes |
+| RCA Panel UI | Varsha | 🟢 Completed | Deployment detail page — recommendation, error patterns, log viewer with filters, changed files |
+| Rollback Console UI | Varsha | 🟢 Completed | Preview modal, confirm rollback, redeploy button |
+| Deployment Comparison | Ganesh | 🟢 Completed | `/deployments/:id/compare` — git diff, health, new errors. Environment diff comes with V3 drift detection |
+| Risk Scoring | Ganesh | 🟢 Completed | Heuristic score; adds service history from 10 deployments on |
+| Notification Templates (Slack/Email/PR) | Abdul | 🟢 Completed | Rollbacks and manual-intervention alerts go to all three; plain failures to Slack + email |
+| GitHub Login | Ganesh | 🟢 Completed | OAuth, limited to `ALLOWED_GITHUB_USERS`. |
+| Add Services from GitHub | Ganesh | 🟢 Completed | Repository picker at `/services/discover` |
+| V2 Integration & E2E Testing | Ganesh | 🟢 Completed | Automated tests pass, and the main flow works on real GitHub, Slack and email (24 Dec 2026). See the checks left below |
+
+**Checks left to do by hand.** The code is finished and passes automated tests, but these have not run against real GitHub yet:
+- Dashboard login with a real GitHub account
+- The repository list at `/services/discover` with a real token
+- Rollbacks with `workflow_dispatch`, in a repository with several services, and of a degraded service
 
 ---
 
@@ -41,11 +50,13 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 |---|---|---|---|
 | Interactive Graph Visualization UI | [TBD] | ⚪ Not Started | |
 | Service Dependency Blast Radius Queries | [TBD] | ⚪ Not Started | |
-| PR Governance Checks (GitHub PR Comments) | [TBD] | ⚪ Not Started | |
-| Layer 2 Risk Scoring (Graph-enhanced) | [TBD] | ⚪ Not Started | |
+| PR Rule Engine | [TBD] | ⚪ Not Started | From the archived `PRDv2.md` |
+| PR Feedback Comment | [TBD] | ⚪ Not Started | |
+| PR Risk Score | [TBD] | ⚪ Not Started | From the archived `PRDv2.md` |
+| Layer 2 Risk Scoring (Graph-enhanced) | Ganesh | 🟢 Completed | Built in V2 |
 | Environment Drift Detection | [TBD] | ⚪ Not Started | |
-| Rollback Impact Preview UI | [TBD] | ⚪ Not Started | |
-| Risk Indicator UI Components | [TBD] | ⚪ Not Started | |
+| Rollback Impact Preview UI | Ganesh, Varsha | 🟢 Completed | Built in V2 |
+| Risk Indicator UI Components | Ganesh | 🟢 Completed | Built in V2 |
 | V3 Integration & E2E Testing | [TBD] | ⚪ Not Started | |
 
 ---

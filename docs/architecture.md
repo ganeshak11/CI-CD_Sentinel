@@ -533,7 +533,7 @@ sentinel import --file sentinel-services.yml
 ```
 
 **Method 2 — GitHub API Auto-Discovery (V2/V3):**
-Sentinel calls `GET /orgs/{org}/repos` to list all repos. DevOps engineer selects which services to track, fills in health URLs, and clicks "Register All."
+Sentinel lists every repository that `GITHUB_TOKEN` can see (`GET /user/repos`, organizations included). At `/services/discover`, the DevOps engineer selects which to track, fills in health URLs, and adds them together.
 
 **Method 3 — Zero-Config Auto-Registration (V4):**
 When the first webhook arrives from an unknown repo, Sentinel creates a `Service` node with status `unconfirmed`. The engineer activates it by filling in the health URL.
@@ -585,7 +585,7 @@ SENTINEL_LICENSE_KEY=ENT-xxxx-xxxx
 | Frontend | Next.js (App Router) | 14 | Server components, file-based routing |
 | Graph Viz | react-force-graph | latest | Interactive deployment graph visualization |
 | Charts | Recharts | latest | Health timeline, response time trends |
-| Auth | NextAuth.js (GitHub OAuth) | 5.x | GitHub SSO login |
+| Auth | GitHub OAuth, handled by the backend | - | GitHub login, JWT session cookie |
 | Container | Docker + Docker Compose | — | Single-command local install |
 | CI/CD Integration | GitHub Actions | — | Webhooks + REST API |
 | Future mobile | React Native | — | Planned post-V4 |
@@ -629,7 +629,7 @@ Members take feature slices per version, not permanent layer ownership. This eli
 | Version | Integration Lead | V-level assignments |
 |---|---|---|
 | V1 — See Everything | Ganesh | Docker/Neo4j schema (Completed) • Webhook+Deployment nodes [TBD] • Health worker [TBD] • Dashboard shell [TBD] |
-| V2 — Fix Faster | [TBD] | Rollback engine [TBD] • LogFetchJob [TBD] • RCA engine [TBD] • RCA UI + notifications [TBD] |
+| V2 — Fix Faster (Completed) | Ganesh | Graph layer, comparison, risk scoring, login (Ganesh) • Log fetching + RCA engine (Chinmay) • Rollback engine + notifications (Abdul) • Dashboard, RCA and rollback UI (Varsha) |
 | V3 — Prevent Failures | [TBD] | Graph visualization [TBD] • PR governance [TBD] • Layer 2 risk + env drift [TBD] • Rollback preview UI [TBD] |
 | V4 — Ship at Scale | [TBD] | Helm chart + meta-demo [TBD] • License validation [TBD] • Install wizard [TBD] • Onboarding UI [TBD] |
 

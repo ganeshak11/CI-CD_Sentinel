@@ -48,7 +48,7 @@ The entire deployment lifecycle — services, deployments, commits, files, error
 | Version | Tagline | Core Value |
 |---|---|---|
 | **V1 — See Everything** | ✅ Completed | Know what's deployed and if it's healthy |
-| **V2 — Fix Faster** | 🚧 In Progress | Know what broke and recover in 60 seconds |
+| **V2 — Fix Faster** | ✅ Completed | Know what broke and recover in 60 seconds |
 | **V3 — Prevent Failures** | 🔜 Planned | Know what's risky before you push |
 | **V4 — Ship at Scale** | 🔜 Planned | Production-ready for teams |
 
@@ -66,7 +66,7 @@ Each version is a complete, independently shippable product. All 4 team members 
 | Frontend | Next.js 14 (App Router) |
 | Graph Visualization | react-force-graph |
 | Charts | Recharts |
-| Auth | NextAuth.js (GitHub OAuth) |
+| Auth | GitHub OAuth, JWT session cookie |
 | Notifications | @slack/webhook + Nodemailer |
 | Container | Docker + Docker Compose |
 | CI/CD Integration | GitHub Actions (Webhooks + REST API) |
@@ -120,7 +120,7 @@ Service ←─[DEPLOYED_TO]── Deployment ──[BASED_ON]──→ Commit �
 - Docker + Docker Compose
 - GitHub account with a repository
 - GitHub Personal Access Token (with `repo`, `workflow`, `read:org` scopes)
-- GitHub OAuth App (for dashboard login)
+- GitHub OAuth App (for dashboard login), with the callback URL `http://localhost:3000/api/auth/github/callback`
 
 ### Quick Start
 
@@ -131,7 +131,8 @@ cd CI-CD_Sentinel
 
 # 2. Configure environment    
 cp backend/.env.example backend/.env
-# Edit backend/.env with your GitHub token, webhook secret, SMTP, Slack
+# Edit backend/.env with your GitHub token, webhook secret, SMTP, Slack,
+# and for the login: OAuth App keys, JWT_SECRET and ALLOWED_GITHUB_USERS
 
 # 3. Start all services
 docker compose up -d
@@ -147,7 +148,7 @@ open http://localhost:3000
 2. Register your services:
    - **Single service:** Use the UI at `/services/new` (name, repo URL, health endpoint, dependencies)
    - **Bulk import:** Create a `sentinel-services.yml` and run `sentinel import --file sentinel-services.yml`
-   - **Auto-discovery (V2+):** Connect your GitHub Org and select repos from a checklist
+   - **From GitHub:** Pick repositories from the list at `/services/discover`. It shows what `GITHUB_TOKEN` can see
 3. Add the GitHub webhook (choose one):
    - **Per-repo:** GitHub repo → Settings → Webhooks → Add webhook
    - **Organization-level (recommended for multi-repo):** GitHub Org → Settings → Webhooks → Add webhook once for all repos
@@ -173,6 +174,7 @@ GITHUB_TOKEN=ghp_your_token
 GITHUB_WEBHOOK_SECRET=your_secret
 GITHUB_CLIENT_ID=your_oauth_client_id
 GITHUB_CLIENT_SECRET=your_oauth_client_secret
+ALLOWED_GITHUB_USERS=your_github_name,a_teammate
 
 # Notifications
 SLACK_WEBHOOK_URL=https://hooks.slack.com/services/xxx
@@ -184,7 +186,8 @@ ALERT_EMAIL=devops@yourcompany.com
 
 # App
 PORT=3001
-JWT_SECRET=your_jwt_secret
+JWT_SECRET=at_least_32_random_characters
+SENTINEL_BASE_URL=http://localhost:3000
 NODE_ENV=development
 
 # Enterprise (leave blank for OSS mode)
@@ -335,6 +338,15 @@ Enterprise features are gated via `SENTINEL_LICENSE_KEY`. The core platform alwa
 | Backend | Chinmay | Webhook ingestion, Deployment node creation |
 | Abdul | Health worker, HealthCheck nodes, Redis |
 | Frontend | Varsha | Next.js scaffold, dashboard shell |
+
+---
+
+## 👨‍💻 Maintainer
+
+**Ganesh Angadi**
+- 🐙 GitHub: [@ganeshak11](https://github.com/ganeshak11)
+- 🌐 Portfolio: [ganeshangadi.online](https://ganeshangadi.online)
+- 💼 LinkedIn: [Ganesh Angadi](https://linkedin.com/in/ganeshangadi1301)
 
 ---
 
