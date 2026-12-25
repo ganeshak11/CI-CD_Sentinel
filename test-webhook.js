@@ -1,6 +1,11 @@
 const crypto = require("crypto");
+const path = require("path");
 
-const SECRET = "8be84389eaf184d5c8a5cdd61a6b4c10455099a0eaddd7195c833039fbb94c4d";
+// The secret comes from backend/.env, or from the environment. Never write it here.
+if (!process.env.GITHUB_WEBHOOK_SECRET) {
+  process.loadEnvFile(path.join(__dirname, "backend", ".env"));
+}
+const SECRET = process.env.GITHUB_WEBHOOK_SECRET;
 const URL = "http://localhost:3001/webhooks/github";
 
 // Fixed run ID — used to test idempotency (run twice, only 1 Deployment node created)
