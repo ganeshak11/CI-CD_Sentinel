@@ -240,6 +240,40 @@ describeDb('V2 graph queries (Neo4j)', () => {
     expect(await graph.claimRollback(serviceId)).not.toBeNull();
   });
 
+  it('imports services in bulk, all or nothing', async () => {
+    const base = { repo: 'acme/bulk', health_url: 'http://localhost/health' };
+    const [a, b] = [`bulk-a-${suffix}`, `bulk-b-${suffix}`];
+    const count = async () =>
+      (await executeQuery('MATCH (s:Service) WHERE s.name IN $names RETURN count(s) AS n', { names: [a, b] })).records[0].get('n');
+    try {
+      await expect(graph.bulkCreateServices([
+        { ...base, name: a }, { ...base, name: b, repo: { invalid: true } as any },
+      ])).rejects.toThrow();
+      expect(await count()).toBe(0);
+
+      const list = [{ ...base, name: a, dependencies: [b, 'missing'] }, { ...base, name: b }];
+      expect(await graph.bulkCreateServices(list)).toMatchObject({ created: 2, updated: 0, dependenciesLinked: 1, errors: [{ service: a }] });
+      expect(await graph.bulkCreateServices(list)).toMatchObject({ created: 0, updated: 2, dependenciesLinked: 1 });
+      const id = (await graph.getAllServices()).find((s) => s.name === a)!.id;
+      expect(await graph.deleteService(id)).toBe(true);
+      expect(await graph.deleteService(id)).toBe(false);
+    } finally {
+      await executeQuery('MATCH (s:Service) WHERE s.name IN $names DETACH DELETE s', { names: [a, b] });
+    }
+  });
+
+  it('stores whole numbers as integers and returns them as plain numbers', async () => {
+    const d = await deploy(1, 'success', { workflowRunId: 51623915672 });
+    expect(d).toMatchObject({ workflowRunId: 51623915672, duration: 300 });
+    await graph.createHealthCheck(serviceId, 'healthy', 200, 12.6, null);
+    const { records } = await executeQuery(
+      `MATCH (d:Deployment { id: $id })-[:HAS_HEALTH]->(h)
+       RETURN toString(d.duration) AS duration, toString(h.statusCode) AS code, toString(h.responseTimeMs) AS ms`,
+      { id: d.id }
+    );
+    expect(records[0].toObject()).toEqual({ duration: expect.stringMatching(/^\d+$/), code: '200', ms: '13' });
+  });
+
   it('finds services that depend on this one', async () => {
     expect((await graph.getDependentServices(serviceId)).map((s) => s.id)).toEqual([dependentId]);
   });

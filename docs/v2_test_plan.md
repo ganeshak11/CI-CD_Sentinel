@@ -112,6 +112,14 @@ Follow [v2_phase2b_testing.md](./v2_phase2b_testing.md). In addition:
 | 6.10 | Let a service with no earlier successful deployment fail 3 checks | One "Manual intervention required" alert per channel and a warning on the dashboard, both gone once healthy |
 | 6.11 | Make `/health` take 600 ms right after a deployment | 🟡 Degraded, then a rollback after about 5 minutes |
 
+## 6c. Login and Adding Services
+
+| # | Do | Expect |
+|---|---|---|
+| 6.12 | Open the dashboard without a session, then log in with GitHub | The login page, then the page you first asked for |
+| 6.13 | Log in with an account that is not in `ALLOWED_GITHUB_USERS` | "This GitHub account does not have access" |
+| 6.14 | Open "Add services", choose two repositories, fill in health URLs, add them | Both appear on the dashboard and are checked within a minute |
+
 ## 7. Full Flow
 
 1. On a clean clone, copy `backend/.env.example` to `backend/.env`, fill it in, and run `docker compose up -d`. All four containers start.

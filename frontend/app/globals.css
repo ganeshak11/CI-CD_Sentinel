@@ -154,6 +154,9 @@ form { max-width: 640px; }
 .field { display: grid; gap: 5px; }
 .field label, legend { font-weight: 500; }
 .field small { color: var(--muted); font-size: 13px; }
+.picker .fields { display: grid; grid-template-columns: 1fr 2fr 150px; gap: 12px; margin-top: 12px; }
+.picker .check { font-weight: 500; }
+@media (max-width: 720px) { .picker .fields { grid-template-columns: minmax(0, 1fr); } }
 fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
 .check { display: flex; gap: 10px; align-items: center; font-weight: 400; }
 .check input { flex: none; width: 18px; min-height: 18px; margin: 0; }

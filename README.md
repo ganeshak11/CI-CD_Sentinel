@@ -148,7 +148,7 @@ open http://localhost:3000
 2. Register your services:
    - **Single service:** Use the UI at `/services/new` (name, repo URL, health endpoint, dependencies)
    - **Bulk import:** Create a `sentinel-services.yml` and run `sentinel import --file sentinel-services.yml`
-   - **Auto-discovery (V2+):** Connect your GitHub Org and select repos from a checklist
+   - **From GitHub:** Pick repositories from the list at `/services/discover`. It shows what `GITHUB_TOKEN` can see
 3. Add the GitHub webhook (choose one):
    - **Per-repo:** GitHub repo → Settings → Webhooks → Add webhook
    - **Organization-level (recommended for multi-repo):** GitHub Org → Settings → Webhooks → Add webhook once for all repos

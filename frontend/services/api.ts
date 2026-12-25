@@ -57,6 +57,16 @@ export function createService(data: {
   });
 }
 
+export interface Repository {
+  fullName: string;
+  description: string | null;
+  private: boolean;
+  tracked: boolean;
+}
+
+/** GitHub repositories that Sentinel's token can see. */
+export const discoverRepositories = () => request<Repository[]>("services/discover");
+
 /** The last 10 health checks, newest first. */
 export const getHealthHistory = (serviceId: string) => request<HealthStatus[]>(`health-status/${serviceId}`);
 

@@ -2,9 +2,8 @@
 FROM node:22-alpine AS deps
 WORKDIR /app
 
-# npm install, not npm ci: package-lock.json is gitignored
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 # Stage 2: Build the application
 FROM node:22-alpine AS builder

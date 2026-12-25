@@ -33,6 +33,10 @@ import {
   DeploymentWithRCA
 } from '../types/deployment.types';
 
+/** The driver stores plain numbers as floats, so whole numbers need this. */
+const toInt = (value: number | null | undefined) =>
+  value == null ? null : neo4j.int(Math.round(value));
+
 // ─── Service Queries ──────────────────────────────────────────────────────────
 
 /**
@@ -182,110 +186,75 @@ export async function getAllServices(): Promise<ServiceWithHealth[]> {
 }
 
 /**
- * Bulk-create services from a parsed YAML config.
+ * Bulk-create services from a parsed YAML config, in one transaction: either
+ * all of them are saved or, if the database reports an error, none.
  *
- * Runs in a SINGLE Neo4j transaction to ensure atomicity:
- *  1. Pass 1 — MERGE all Service nodes
- *  2. Pass 2 — MERGE all DEPENDS_ON relationships
+ * A dependency on a service that does not exist is listed in `errors`; it does
+ * not stop the import.
  *
  * @param services — parsed array from sentinel-services.yml
- * @returns BulkImportResult with counts and errors
  */
 export async function bulkCreateServices(
   services: BulkServiceConfig[]
 ): Promise<BulkImportResult> {
-  const result: BulkImportResult = {
-    created: 0,
-    updated: 0,
-    dependenciesLinked: 0,
-    errors: [],
-  };
+  const now = new Date().toISOString();
+  const rows = services.map((svc) => ({
+    id: uuidv4(),
+    name: svc.name,
+    props: {
+      repoUrl: svc.repo,
+      healthEndpoint: svc.health_url,
+      environment: svc.environment ?? 'production',
+      pathFilter: svc.path_filter ?? '',
+      rollbackStrategy: svc.rollback_strategy ?? 'rerun',
+    },
+  }));
+  const links = services.flatMap((svc) =>
+    (svc.dependencies ?? []).map((dependency) => ({ name: svc.name, dependency }))
+  );
 
   const session = driver.session();
-  const txc = session.beginTransaction();
-
   try {
-    // ── Pass 1: Create/update all Service nodes ──────────────────────────────
-    for (const svc of services) {
-      try {
-        const id = uuidv4();
-        const now = new Date().toISOString();
+    // Runs again by itself after a short database failure
+    return await session.executeWrite(async (tx) => {
+      const saved = await tx.run(
+        `
+        UNWIND $rows AS row
+        MERGE (s:Service { name: row.name })
+        ON CREATE SET s.id = row.id, s.createdAt = $now
+        SET s += row.props
+        RETURN s.id = row.id AS isNew
+        `,
+        { rows, now }
+      );
+      const linked = await tx.run(
+        `
+        UNWIND $links AS link
+        MATCH (s:Service { name: link.name })
+        OPTIONAL MATCH (dep:Service { name: link.dependency })
+        FOREACH (d IN CASE WHEN dep IS NULL THEN [] ELSE [dep] END |
+          MERGE (s)-[:DEPENDS_ON]->(d)
+        )
+        RETURN link.name AS service, link.dependency AS dependency, dep IS NOT NULL AS found
+        `,
+        { links }
+      );
 
-        const res = await txc.run(
-          `
-          MERGE (s:Service { name: $name })
-          ON CREATE SET
-            s.id               = $id,
-            s.repoUrl          = $repoUrl,
-            s.healthEndpoint   = $healthEndpoint,
-            s.environment      = $environment,
-            s.pathFilter       = $pathFilter,
-            s.rollbackStrategy = $rollbackStrategy,
-            s.createdAt        = $createdAt
-          ON MATCH SET
-            s.repoUrl          = $repoUrl,
-            s.healthEndpoint   = $healthEndpoint,
-            s.environment      = $environment,
-            s.pathFilter       = $pathFilter,
-            s.rollbackStrategy = $rollbackStrategy
-          RETURN s, s.createdAt = $createdAt AS isNew
-          `,
-          {
-            id,
-            name: svc.name,
-            repoUrl: svc.repo,
-            healthEndpoint: svc.health_url,
-            environment: svc.environment ?? 'production',
-            pathFilter: svc.path_filter ?? '',
-            rollbackStrategy: svc.rollback_strategy ?? 'rerun',
-            createdAt: now,
-          }
-        );
-
-        const isNew = res.records[0].get('isNew');
-        if (isNew) {
-          result.created++;
-        } else {
-          result.updated++;
-        }
-      } catch (err: any) {
-        result.errors.push({ service: svc.name, error: err.message });
-      }
-    }
-
-    // ── Pass 2: Create DEPENDS_ON relationships ──────────────────────────────
-    for (const svc of services) {
-      if (!svc.dependencies || svc.dependencies.length === 0) continue;
-
-      for (const depName of svc.dependencies) {
-        try {
-          await txc.run(
-            `
-            MATCH (s:Service { name: $name })
-            MATCH (dep:Service { name: $depName })
-            MERGE (s)-[:DEPENDS_ON]->(dep)
-            `,
-            { name: svc.name, depName }
-          );
-          result.dependenciesLinked++;
-        } catch (err: any) {
-          result.errors.push({
-            service: svc.name,
-            error: `Failed to link dependency ${depName}: ${err.message}`,
-          });
-        }
-      }
-    }
-
-    await txc.commit();
-  } catch (err) {
-    await txc.rollback();
-    throw err;
+      const created = saved.records.filter((r) => r.get('isNew')).length;
+      const missing = linked.records.filter((r) => !r.get('found'));
+      return {
+        created,
+        updated: saved.records.length - created,
+        dependenciesLinked: linked.records.length - missing.length,
+        errors: missing.map((r) => ({
+          service: r.get('service'),
+          error: `Dependency ${r.get('dependency')} is not a registered service`,
+        })),
+      };
+    });
   } finally {
     await session.close();
   }
-
-  return result;
 }
 
 /**
@@ -300,8 +269,7 @@ export async function deleteService(id: string): Promise<boolean> {
   `;
 
   const result = await executeQuery(query, { id });
-  const deleted = result.records[0]?.get('deleted')?.toNumber?.() ?? 0;
-  return deleted > 0;
+  return (result.records[0]?.get('deleted') ?? 0) > 0;
 }
 
 // ─── Deployment Queries ───────────────────────────────────────────────────────
@@ -364,7 +332,7 @@ export async function createDeployment(input: CreateDeploymentInput): Promise<De
     triggeredBy: input.triggeredBy,
     startedAt: input.startedAt,
     completedAt: input.completedAt ?? null,
-    duration,
+    duration: toInt(duration),
     serviceId: input.serviceId,
   });
 
@@ -402,12 +370,10 @@ export async function getDeployments(
   offset = 0,
   failedOnly = false
 ): Promise<DeploymentWithCommit[]> {
-  const serviceFilter = serviceId ? 'AND d.serviceId = $serviceId' : '';
-  const failedFilter = failedOnly ? "AND d.conclusion IN ['failure', 'timed_out']" : '';
-
   const query = `
     MATCH (d:Deployment)
-    WHERE true ${serviceFilter} ${failedFilter}
+    WHERE ($serviceId IS NULL OR d.serviceId = $serviceId)
+      AND (NOT $failedOnly OR d.conclusion IN ['failure', 'timed_out'])
     OPTIONAL MATCH (d)-[:BASED_ON]->(c:Commit)
     RETURN d, c
     ORDER BY d.startedAt DESC
@@ -417,6 +383,7 @@ export async function getDeployments(
 
   const result = await executeQuery(query, {
     serviceId: serviceId ?? null,
+    failedOnly,
     limit,
     offset,
   });
@@ -465,7 +432,7 @@ export async function getRiskHistory(
       WHERE failures > 2
       RETURN collect(path) AS fragileFiles
     }
-    RETURN toFloat(deployments) AS deployments, recentFailure, fragileFiles
+    RETURN deployments, recentFailure, fragileFiles
   `;
   const { records } = await executeQuery(query, {
     id: deployment.id,
@@ -565,8 +532,8 @@ export async function createHealthCheck(
     id,
     serviceId,
     status,
-    statusCode,
-    responseTimeMs,
+    statusCode: toInt(statusCode),
+    responseTimeMs: toInt(responseTimeMs),
     error,
     checkedAt,
   });
@@ -608,8 +575,8 @@ export async function getHealthSince(serviceId: string, since: string): Promise<
     CALL {
       WITH s
       OPTIONAL MATCH (s)-[:HAS_HEALTH]->(h:HealthCheck) WHERE h.checkedAt > $since
-      RETURN toFloat(count(h)) AS total,
-             toFloat(count(CASE WHEN h.status = 'healthy' THEN 1 END)) AS healthy,
+      RETURN count(h) AS total,
+             count(CASE WHEN h.status = 'healthy' THEN 1 END) AS healthy,
              min(h.checkedAt) AS firstAt, max(h.checkedAt) AS lastAt
     }
     CALL {
@@ -637,7 +604,7 @@ export async function getDeploymentHealth(deploymentId: string): Promise<Deploym
   const query = `
     MATCH (d:Deployment { id: $deploymentId })
     OPTIONAL MATCH (d)-[:HAS_HEALTH]->(h:HealthCheck)
-    RETURN toFloat(count(h)) AS checks,
+    RETURN count(h) AS checks,
            avg(CASE h.status WHEN 'healthy' THEN 1.0 ELSE 0.0 END) AS healthyRate,
            avg(h.responseTimeMs) AS avgResponseMs
   `;
@@ -740,7 +707,7 @@ export async function replaceErrorPatterns(
         message: p.message,
         severity: p.severity,
         confidence: p.confidence,
-        count: p.count ?? 1,
+        count: toInt(p.count ?? 1),
         detectedAt,
       },
       relatedFiles: p.relatedFiles ?? [],
@@ -772,8 +739,8 @@ export async function createFileChange(
     commitSha,
     filePath,
     changeType,
-    additions: lines.additions ?? null,
-    deletions: lines.deletions ?? null,
+    additions: toInt(lines.additions),
+    deletions: toInt(lines.deletions),
   });
 
   return result.records[0].get('file') as File;

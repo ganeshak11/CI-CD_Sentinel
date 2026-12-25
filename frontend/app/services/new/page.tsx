@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createService, getServices } from "@/services/api";
 import { Service } from "@/types/service";
@@ -49,7 +50,10 @@ export default function NewService() {
 
   return (
     <>
-      <div className="head"><div><h1>Add a service</h1></div></div>
+      <div className="head">
+        <div><h1>Add a service</h1></div>
+        <Link className="button" href="/services/discover">Choose from GitHub</Link>
+      </div>
       {error && <p className="notice bad" role="alert">{error}</p>}
 
       <form className="panel body" onSubmit={handleSubmit}>

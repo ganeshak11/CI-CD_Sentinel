@@ -533,7 +533,7 @@ sentinel import --file sentinel-services.yml
 ```
 
 **Method 2 — GitHub API Auto-Discovery (V2/V3):**
-Sentinel calls `GET /orgs/{org}/repos` to list all repos. DevOps engineer selects which services to track, fills in health URLs, and clicks "Register All."
+Sentinel lists every repository that `GITHUB_TOKEN` can see (`GET /user/repos`, organizations included). At `/services/discover`, the DevOps engineer selects which to track, fills in health URLs, and adds them together.
 
 **Method 3 — Zero-Config Auto-Registration (V4):**
 When the first webhook arrives from an unknown repo, Sentinel creates a `Service` node with status `unconfirmed`. The engineer activates it by filling in the health URL.
