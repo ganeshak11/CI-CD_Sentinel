@@ -87,7 +87,7 @@ Follow [v2_phase2b_testing.md](./v2_phase2b_testing.md). In addition:
 
 | # | Do | Expect |
 |---|---|---|
-| 5.1 | Set a service to `workflow_dispatch`, with the `rollback_sha` input set up (see [api_reference.md](./api_reference.md)), then roll back | A new run starts and checks out the target's commit |
+| 5.1 | Set a service to `workflow_dispatch`, with the `rollback_sha` input set up (see [api_reference.md](../api_reference.md)), then roll back | A new run starts and checks out the target's commit |
 | 5.2 | The same, without the input in the workflow | HTTP 502, a `failed` Rollback node, and a "Rollback Failed" alert |
 | 5.3 | Keep the service unhealthy after 5.1 | The run started by the rollback is not itself rolled back |
 

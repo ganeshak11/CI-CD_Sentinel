@@ -49,7 +49,7 @@ The entire deployment lifecycle — services, deployments, commits, files, error
 |---|---|---|
 | **V1 — See Everything** | ✅ Completed | Know what's deployed and if it's healthy |
 | **V2 — Fix Faster** | ✅ Completed | Know what broke and recover in 60 seconds |
-| **V3 — Prevent Failures** | 🔜 Planned | Know what's risky before you push |
+| **V3 — Prevent Failures** | 🚧 In Progress | Know what's risky before you push |
 | **V4 — Ship at Scale** | 🔜 Planned | Production-ready for teams |
 
 Each version is a complete, independently shippable product. All 4 team members work on every version together (spiral model).

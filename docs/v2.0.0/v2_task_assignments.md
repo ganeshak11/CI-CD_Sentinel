@@ -4,7 +4,7 @@
 
 **Start Date:** 01/07/2026
 **Sprint Duration:** ~3 Weeks
-**Status:** ✅ Completed on 25/12/2026. A few checks on real GitHub are left, see [development_progress.md](./development_progress.md).
+**Status:** ✅ Completed on 25/12/2026. A few checks on real GitHub are left, see [development_progress.md](../development_progress.md).
 
 ---
 
@@ -103,7 +103,7 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
 
 - [ ] **Integration Reviews** — Review all PRs from Chinmay, Abdul, Varsha before merging to `dev`
 
-- [x] **V2 Test Plan** — Create `docs/v2_test_plan.md`
+- [x] **V2 Test Plan** — Create `docs/v2.0.0/v2_test_plan.md`
 
 ### Acceptance Criteria
 - All new schema constraints are applied on `docker compose up -d` (verify with `SHOW CONSTRAINTS`)
@@ -288,7 +288,7 @@ The rollback engine and notification service are **independent** of Chinmay's RC
 
 ## Shared / Everyone
 
-- [x] **`docs/v2_test_plan.md`** — Ganesh creates this in Phase 1
+- [x] **`docs/v2.0.0/v2_test_plan.md`** — Ganesh creates this in Phase 1
 - [ ] **Peer Review** — every PR needs 1 team review before Ganesh approves into `dev`
 
 ---
