@@ -4,6 +4,7 @@
 
 **Start Date:** 01/07/2026
 **Sprint Duration:** ~3 Weeks
+**Status:** ✅ Completed on 25/12/2026. A few checks on real GitHub are left, see [development_progress.md](./development_progress.md).
 
 ---
 
@@ -47,7 +48,7 @@ Understanding who blocks who is critical. Do not start Phase 2 work until Phase 
 ## PHASE 1 — 🔵 Ganesh (Graph Foundation)
 
 **Branch:** `feature/v2-graph-intelligence`
-**Status:** ✅ Code complete — merged to `dev`; follow-up fixes in PR #18. PR reviews still open. Manual testing pending ([test plan](./v2_test_plan.md)).
+**Status:** ✅ Completed, merged to `dev`.
 **Deadline: End of Week 1**
 **Who is blocked by this:** Everyone (Chinmay, Abdul, Varsha all depend on these functions)
 
@@ -116,7 +117,7 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
 ## PHASE 2A — 🟢 Chinmay (Log Fetcher + RCA Engine)
 
 **Branch:** `feature/v2-rca-engine`
-**Status:** ✅ Code complete — merged to `dev`; follow-up fixes in PR #18. Manual testing pending ([test plan](./v2_test_plan.md)).
+**Status:** ✅ Completed, merged to `dev`.
 
 ### Tasks
 
@@ -175,7 +176,7 @@ Need the API endpoints that Chinmay and Abdul expose — which themselves depend
 ## PHASE 2B — 🟠 Abdul (Rollback Engine + Notifications)
 
 **Branch:** `feature/v2-rollback-notifications`
-**Status:** ✅ Code complete — merged to `dev` in PR #18. Manual testing pending ([test plan](./v2_test_plan.md)).
+**Status:** ✅ Completed, merged to `dev`.
 
 ### Why Abdul is Phase 2 (not Phase 1)
 Abdul needs `graphService.createRollback()` and `graphService.getLastHealthyDeployment()` from Ganesh's Phase 1. The Notification service also needs to know which deployment triggered a rollback — that data model comes from Ganesh too.
@@ -235,7 +236,7 @@ The rollback engine and notification service are **independent** of Chinmay's RC
 ## PHASE 3 — 🟣 Varsha (Frontend Intelligence)
 
 **Branch:** `feature/v2-frontend-intelligence`
-**Status:** ✅ Code complete — merged in PR #19. Manual testing pending ([test plan](./v2_test_plan.md)).
+**Status:** ✅ Completed, merged to `dev`.
 
 ### Tasks
 

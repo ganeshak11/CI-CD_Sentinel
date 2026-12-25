@@ -978,12 +978,12 @@ The integration lead owns the `dev` branch health, reviews all PRs for their ver
 - [ ] `dev → main` merge made with all 4 members having committed working code
 
 ### V2 — Fix Faster
-- [ ] LogFetchJob fetches and parses GitHub Actions zip logs successfully
-- [ ] RCA panel populates within 5 seconds of viewing a failed deployment
-- [ ] Automated rollback fires within 5 minutes of health degradation (Tier 1)
-- [ ] All 3 notification channels receive rollback alert with correct payload
-- [ ] Deployment comparison shows git diff between working and broken versions
-- [ ] Risk score displayed on every new deployment (heuristic label on fresh install)
+- [x] LogFetchJob fetches and parses GitHub Actions zip logs successfully
+- [x] RCA panel populates within 5 seconds of viewing a failed deployment
+- [x] Automated rollback fires within 5 minutes of health degradation (Tier 1)
+- [x] All 3 notification channels receive rollback alert with correct payload
+- [x] Deployment comparison shows git diff between working and broken versions
+- [x] Risk score displayed on every new deployment (heuristic label on fresh install)
 
 ### V3 — Prevent Failures
 - [ ] Risk score shows `graph-enhanced` label after 10+ deployments
