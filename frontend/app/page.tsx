@@ -54,7 +54,7 @@ export default function Dashboard() {
           <h1>{services ? headline(services) : "Services unavailable"}</h1>
           <p>Health is checked every minute.</p>
         </div>
-        <Link className="button primary" href="/services/new">Add a service</Link>
+        <Link className="button primary" href="/services/discover">Add services</Link>
       </div>
 
       {error && <p className="notice bad" role="alert">{error}</p>}

@@ -8,8 +8,10 @@ import { getUser, logout } from "@/services/api";
 const links = [
   ["/", "Services"],
   ["/deployments", "Deployments"],
-  ["/services/new", "Add a service"],
+  ["/services/discover", "Add services"],
 ];
+
+const SETUP_PAGES = ["/services/discover", "/services/new", "/services/setup-webhook"];
 
 export default function Navbar() {
   const path = usePathname();
@@ -32,9 +34,9 @@ export default function Navbar() {
   const isCurrent = (href: string) =>
     href === "/deployments"
       ? path.startsWith(href)
-      : href === "/services/new"
-        ? path === href || path === "/services/setup-webhook"
-        : path === "/" || (path.startsWith("/services/") && !["new", "setup-webhook"].includes(path.split("/")[2]));
+      : href === "/services/discover"
+        ? SETUP_PAGES.includes(path)
+        : path === "/" || (path.startsWith("/services/") && !SETUP_PAGES.includes(path));
 
   return (
     <header className="topbar">

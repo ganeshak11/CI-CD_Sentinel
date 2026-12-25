@@ -4,6 +4,7 @@
  * REST endpoints for the Service Registry.
  *
  * GET  /api/services           — list all tracked services
+ * GET  /api/services/discover  — GitHub repositories that could be added
  * GET  /api/services/:id       — single service + latest deployment & health
  * POST /api/services           — register a new service
  * POST /api/services/import    — bulk import from sentinel-services.yml
@@ -21,6 +22,7 @@ import {
   bulkCreateServices,
   deleteService,
 } from '../services/graphService';
+import { listRepositories } from '../services/github.service';
 import { BulkServiceConfig } from '../types/deployment.types';
 
 const router = Router();
@@ -66,6 +68,24 @@ router.get('/', async (_req: Request, res: Response) => {
   } catch (err) {
     console.error('[service.routes] GET /services error:', err);
     res.status(500).json({ error: 'Failed to fetch services' });
+  }
+});
+
+// ─── GET /api/services/discover ──────────────────────────────────────────────
+
+router.get('/discover', async (_req: Request, res: Response) => {
+  if (!process.env.GITHUB_TOKEN) {
+    return res.status(503).json({ error: 'GITHUB_TOKEN is not set, so repositories cannot be listed' });
+  }
+  try {
+    const [repositories, services] = await Promise.all([listRepositories(), getAllServices()]);
+    const tracked = new Set(services.map((s) => s.repoUrl.toLowerCase()));
+    res.json({
+      data: repositories.map((r) => ({ ...r, tracked: tracked.has(r.fullName.toLowerCase()) })),
+    });
+  } catch (err) {
+    console.error('[service.routes] GET /services/discover error:', err instanceof Error ? err.message : err);
+    res.status(502).json({ error: 'GitHub did not return the list of repositories. Try again.' });
   }
 });
 

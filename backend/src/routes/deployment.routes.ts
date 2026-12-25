@@ -76,12 +76,7 @@ router.get('/:id/logs', async (req, res) => {
       return res.status(404).json({ error: 'Deployment not found' });
     }
 
-    const workflowRunId = deployment.workflowRunId;
-    const logText = await getCachedLogs(
-      typeof workflowRunId === 'object' && 'toNumber' in workflowRunId
-        ? (workflowRunId as any).toNumber()
-        : workflowRunId
-    );
+    const logText = await getCachedLogs(deployment.workflowRunId);
 
     if (!logText) {
       return res.json({ data: { lines: [], message: 'No cached logs available. Logs expire after 1 hour.' } });

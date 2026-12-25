@@ -113,6 +113,11 @@ Trigger a manual redeploy of the exact same deployment.
 ### `GET /api/services`
 List all tracked services.
 
+### `GET /api/services/discover`
+List the GitHub repositories that `GITHUB_TOKEN` can see, most recently pushed first, without archived ones (at most 500).
+- **Response:** `{ "data": [{ "fullName": "org/repo", "description": "…", "private": true, "tracked": false }] }`
+- **Errors:** `503` no token, `502` GitHub did not answer
+
 ### `POST /api/services`
 Register a new service to track.
 - **Payload:**
@@ -154,9 +159,9 @@ Register a new service to track.
 Bulk import services from a YAML config file.
 - **Content-Type:** `multipart/form-data`
 - **Body:** `file` field containing a `sentinel-services.yml` file
-- **Response:** `201 Created` with count of services registered and any errors
+- **Response:** `201 Created` with the number of services created, updated and dependencies linked. `errors` lists dependencies that are not registered. If the database reports an error, nothing is saved
 
-### `GET /api/services/:id/env-drift`
+### `GET /api/services/:id/env-drift` (planned for V3)
 Compare the GitHub Secrets key presence between the latest deployment and the previous one.
 
 ---

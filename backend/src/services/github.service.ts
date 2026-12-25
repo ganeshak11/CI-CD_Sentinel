@@ -61,6 +61,37 @@ export async function getChangedFiles(repoFullName: string, sha: string): Promis
   }
 }
 
+export interface Repository {
+  fullName: string;
+  description: string | null;
+  private: boolean;
+}
+
+const REPOS_PER_PAGE = 100;
+const MAX_REPO_PAGES = 5;
+
+/**
+ * Repositories that GITHUB_TOKEN can see, most recently pushed first. Archived
+ * ones are left out: nothing is deployed from them.
+ * GET /user/repos
+ */
+export async function listRepositories(): Promise<Repository[]> {
+  const found: Repository[] = [];
+  for (let page = 1; page <= MAX_REPO_PAGES; page++) {
+    const { data } = await withRetry(
+      () => axios.get(`${API}/user/repos?sort=pushed&per_page=${REPOS_PER_PAGE}&page=${page}`, requestConfig()),
+      [500, 1500] // someone is waiting for this page
+    );
+    for (const repo of data) {
+      if (!repo.archived) {
+        found.push({ fullName: repo.full_name, description: repo.description, private: repo.private });
+      }
+    }
+    if (data.length < REPOS_PER_PAGE) break;
+  }
+  return found;
+}
+
 export type FileDiff = File & { patch: string | null };
 
 /**

@@ -1,3 +1,4 @@
+import neo4j from 'neo4j-driver';
 import { v4 as uuidv4 } from 'uuid';
 import {
   createService,
@@ -101,31 +102,24 @@ describe('Graph Service', () => {
   });
 
   describe('bulkCreateServices', () => {
-    it('should bulk create services', async () => {
-      const mockRun = jest.fn()
-        .mockResolvedValueOnce({
-          records: [{ get: jest.fn().mockReturnValue(true) }] // isNew = true
-        });
-      const mockTxc = {
-        run: mockRun,
-        commit: jest.fn(),
-        rollback: jest.fn(),
-      };
-      const mockSession = {
-        beginTransaction: jest.fn().mockReturnValue(mockTxc),
-        close: jest.fn(),
-      };
-      (driver.session as jest.Mock).mockReturnValue(mockSession);
-      (uuidv4 as jest.Mock).mockReturnValue('mock-uuid');
+    it('counts what it saved and reports missing dependencies', async () => {
+      const rows = (list: object[]) => ({ records: list.map((o: any) => ({ get: (k: string) => o[k] })) });
+      const run = jest.fn()
+        .mockResolvedValueOnce(rows([{ isNew: true }, { isNew: false }]))
+        .mockResolvedValueOnce(rows([
+          { service: 'a', dependency: 'b', found: true }, { service: 'a', dependency: 'nope', found: false },
+        ]));
+      const session = { executeWrite: jest.fn((work) => work({ run })), close: jest.fn() };
+      (driver.session as jest.Mock).mockReturnValue(session);
 
-      const result = await bulkCreateServices([
-        { name: 'test-service', repo: 'org/repo', health_url: 'http://health' }
-      ]);
-
-      expect(mockTxc.run).toHaveBeenCalledTimes(1);
-      expect(mockTxc.commit).toHaveBeenCalledTimes(1);
-      expect(mockSession.close).toHaveBeenCalledTimes(1);
-      expect(result.created).toBe(1);
+      const base = { repo: 'org/repo', health_url: 'http://health' };
+      await expect(bulkCreateServices([
+        { ...base, name: 'a', dependencies: ['b', 'nope'] }, { ...base, name: 'b' },
+      ])).resolves.toEqual({
+        created: 1, updated: 1, dependenciesLinked: 1,
+        errors: [{ service: 'a', error: 'Dependency nope is not a registered service' }],
+      });
+      expect(session.close).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -167,7 +161,7 @@ describe('Graph Service', () => {
     it('computes duration in seconds', async () => {
       await createDeployment({ ...baseInput, serviceId: 'svc-a' });
       const [, params] = (executeQuery as jest.Mock).mock.calls[0];
-      expect(params.duration).toBe(60);
+      expect(params.duration.toNumber()).toBe(60);
     });
   });
 
@@ -197,7 +191,7 @@ describe('Graph Service', () => {
       expect(executeQuery).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
         serviceId: 'svc-1',
         status: 'healthy',
-        statusCode: 200,
+        statusCode: neo4j.int(200),
       }));
       expect(result).toEqual({
         id: 'health-1',
