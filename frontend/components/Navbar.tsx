@@ -8,6 +8,7 @@ import { getUser, logout } from "@/services/api";
 const links = [
   ["/", "Services"],
   ["/deployments", "Deployments"],
+  ["/graph", "Graph"],
   ["/services/discover", "Add services"],
 ];
 
@@ -32,7 +33,7 @@ export default function Navbar() {
   }
 
   const isCurrent = (href: string) =>
-    href === "/deployments"
+    href === "/deployments" || href === "/graph"
       ? path.startsWith(href)
       : href === "/services/discover"
         ? SETUP_PAGES.includes(path)

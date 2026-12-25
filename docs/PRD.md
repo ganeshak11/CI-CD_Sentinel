@@ -557,7 +557,7 @@ HTML-formatted alert to `ALERT_EMAIL` with full RCA summary.
 **Key UI Components:**
 - `DeploymentCard` — status badge, version, commit, risk score, quick actions
 - `RCAPanel` — root cause analysis output with confidence meter
-- `GraphVisualization` — interactive force-directed graph (react-force-graph)
+- `FlowGraph` — interactive graph in ordered columns, so cause and effect read from left to right
 - `RollbackConsole` — preview panel + confirm/cancel rollback
 - `HealthTimeline` — response time chart correlated with deployment markers
 - `EnvDriftBadge` — drift status with expandable diff view
@@ -693,7 +693,7 @@ Sentinel requires no pre-registration. When the first webhook arrives from an un
 | Primary Database | **Neo4j** | 5.15 (Community) |
 | Cache | Redis | 7 (Alpine) |
 | Frontend | **Next.js (App Router)** | 14 |
-| Graph Visualization | react-force-graph | latest |
+| Graph Visualization | Own component (SVG) | - |
 | Charts | Recharts | latest |
 | Auth | GitHub OAuth, handled by the backend | - |
 | Notifications | @slack/webhook + Nodemailer | latest |
@@ -859,7 +859,7 @@ CI-CD_Sentinel is built across **4 versions** using a spiral team model. Each ve
 **What ships:**
 15. Graph-enhanced risk scoring (Layer 2 activates, `graph-enhanced` badge)
 16. Environment drift detection (GitHub Secrets key-presence drift)
-17. Interactive deployment graph visualization (react-force-graph)
+17. Interactive deployment graph visualization
 18. Rollback impact preview (show what changes before confirmation)
 19. Service dependency graph (blast radius analysis via `DEPENDS_ON`)
 20. PR/governance checks (large diff warning, critical file alert posted to PR), made up of:
@@ -990,7 +990,7 @@ The integration lead owns the `dev` branch health, reviews all PRs for their ver
 
 ### V3 — Prevent Failures
 - [ ] Risk score shows `graph-enhanced` label after 10+ deployments
-- [ ] Interactive graph visualization renders deployment chain correctly
+- [x] Interactive graph visualization renders deployment chain correctly
 - [ ] Environment drift panel shows added/removed secret keys
 - [ ] Rollback impact preview renders before confirmation step
 - [ ] PR governance check posts comment to GitHub PR

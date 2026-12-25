@@ -65,9 +65,12 @@ export default function DeploymentDetail() {
             {timeAgo(deployment.startedAt)} by {deployment.triggeredBy}
           </p>
         </div>
-        {failed && (
-          <Link className="button" href={`/deployments/${id}/compare`}>Compare with last working</Link>
-        )}
+        <div className="actions">
+          <Link className="button" href={`/graph?service=${deployment.serviceId}&deployment=${id}`}>See in graph</Link>
+          {failed && (
+            <Link className="button" href={`/deployments/${id}/compare`}>Compare with last working</Link>
+          )}
+        </div>
       </div>
 
       {error && <p className="notice bad" role="alert">{error}</p>}

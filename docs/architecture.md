@@ -583,7 +583,7 @@ SENTINEL_LICENSE_KEY=ENT-xxxx-xxxx
 | Primary DB | Neo4j | 5.15 (Community) | Graph traversal for RCA + deployment chains |
 | Cache | Redis | 7 | Health time-series, rate limiting, sessions |
 | Frontend | Next.js (App Router) | 14 | Server components, file-based routing |
-| Graph Viz | react-force-graph | latest | Interactive deployment graph visualization |
+| Graph Viz | Own component (SVG) | - | Interactive deployment graph visualization |
 | Charts | Recharts | latest | Health timeline, response time trends |
 | Auth | GitHub OAuth, handled by the backend | - | GitHub login, JWT session cookie |
 | Container | Docker + Docker Compose | — | Single-command local install |
