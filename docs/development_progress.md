@@ -22,6 +22,8 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 
 ## V2 — Fix Faster
 
+Released as `v2.0.0` on 25/12/2026. Details: [v2.0.0](./v2.0.0/)
+
 | Feature | Assignee | Status | Notes |
 |---|---|---|---|
 | Automated Rollback Engine (Re-run API) | Abdul | 🟢 Completed | `rerun` + `workflow_dispatch`. Fires on 3 failed checks, 5 degraded minutes, or many critical errors |
@@ -46,18 +48,22 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 
 ## V3 — Prevent Failures
 
+Phases and tasks: [v3_task_assignments.md](./v3.0.0/v3_task_assignments.md)
+
 | Feature | Assignee | Status | Notes |
 |---|---|---|---|
 | Interactive Graph Visualization UI | Ganesh | 🟢 Completed | `/graph`: services, deployment chain with rollbacks, and failure chain from changed file to rollback |
 | Service Dependency Blast Radius Queries | Ganesh | 🟢 Completed | Follows dependencies through other services. Dependencies can be edited on the service page |
-| PR Rule Engine | [TBD] | ⚪ Not Started | From the archived `PRDv2.md` |
-| PR Feedback Comment | [TBD] | ⚪ Not Started | |
-| PR Risk Score | [TBD] | ⚪ Not Started | From the archived `PRDv2.md` |
+| PR Rule Engine | Chinmay | ⚪ Not Started | From the archived `PRDv2.md` |
+| PR Feedback Comment | Chinmay | ⚪ Not Started | |
+| PR Risk Score | Chinmay | ⚪ Not Started | From the archived `PRDv2.md` |
 | Layer 2 Risk Scoring (Graph-enhanced) | Ganesh | 🟢 Completed | Built in V2 |
-| Environment Drift Detection | [TBD] | ⚪ Not Started | |
+| Environment Drift Detection | Abdul | ⚪ Not Started | |
+| File Risk API | Abdul | ⚪ Not Started | |
+| Pull Request Pages and Drift Panel | Varsha | ⚪ Not Started | |
 | Rollback Impact Preview UI | Ganesh, Varsha | 🟢 Completed | Built in V2 |
 | Risk Indicator UI Components | Ganesh | 🟢 Completed | Built in V2 |
-| V3 Integration & E2E Testing | [TBD] | ⚪ Not Started | |
+| V3 Integration & E2E Testing | Ganesh | ⚪ Not Started | |
 
 ---
 

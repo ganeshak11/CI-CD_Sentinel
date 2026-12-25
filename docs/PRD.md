@@ -873,7 +873,9 @@ CI-CD_Sentinel is built across **4 versions** using a spiral team model. Each ve
 | Ganesh | Graph visualization page + service dependency graph |
 | Chinmay | PR governance checks (GitHub API → PR comment) |
 | Abdul | Layer 2 risk scoring + env drift detection |
-| Varsha | Rollback impact preview UI + risk indicator components |
+| Varsha | Pull request pages + drift panel (rollback preview and risk indicators were built in V2) |
+
+Phases and tasks: [v3_task_assignments.md](./v3.0.0/v3_task_assignments.md)
 
 **V3 exit criteria:** Risk score shows `graph-enhanced` label after 10 deployments. Graph page renders deployment chain. Env drift panel shows added/removed secret keys.
 
@@ -992,7 +994,7 @@ The integration lead owns the `dev` branch health, reviews all PRs for their ver
 - [ ] Risk score shows `graph-enhanced` label after 10+ deployments
 - [x] Interactive graph visualization renders deployment chain correctly
 - [ ] Environment drift panel shows added/removed secret keys
-- [ ] Rollback impact preview renders before confirmation step
+- [x] Rollback impact preview renders before confirmation step
 - [ ] PR governance check posts comment to GitHub PR
 - [ ] A pull request that breaks a rule gets a warning with a recommendation, and a risk score
 
