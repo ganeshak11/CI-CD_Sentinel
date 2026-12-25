@@ -50,7 +50,9 @@ Status Keys: ⚪ Not Started | 🟡 In Progress | 🟢 Completed
 |---|---|---|---|
 | Interactive Graph Visualization UI | [TBD] | ⚪ Not Started | |
 | Service Dependency Blast Radius Queries | [TBD] | ⚪ Not Started | |
-| PR Governance Checks (GitHub PR Comments) | [TBD] | ⚪ Not Started | |
+| PR Rule Engine | [TBD] | ⚪ Not Started | From the archived `PRDv2.md` |
+| PR Feedback Comment | [TBD] | ⚪ Not Started | |
+| PR Risk Score | [TBD] | ⚪ Not Started | From the archived `PRDv2.md` |
 | Layer 2 Risk Scoring (Graph-enhanced) | Ganesh | 🟢 Completed | Built in V2 |
 | Environment Drift Detection | [TBD] | ⚪ Not Started | |
 | Rollback Impact Preview UI | Ganesh, Varsha | 🟢 Completed | Built in V2 |

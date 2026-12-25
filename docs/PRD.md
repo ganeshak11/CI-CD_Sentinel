@@ -862,7 +862,10 @@ CI-CD_Sentinel is built across **4 versions** using a spiral team model. Each ve
 17. Interactive deployment graph visualization (react-force-graph)
 18. Rollback impact preview (show what changes before confirmation)
 19. Service dependency graph (blast radius analysis via `DEPENDS_ON`)
-20. PR/governance checks (large diff warning, critical file alert posted to PR)
+20. PR/governance checks (large diff warning, critical file alert posted to PR), made up of:
+    - **Rule engine:** checks each pull request against rules, for example "backend code changed without tests", "environment configuration changed", "Dockerfile changed but not the build configuration", "very large pull request"
+    - **Feedback comment:** one comment per pull request with each warning and what to do about it, updated when the pull request changes
+    - **Pull request risk score:** low, medium or high before merging, from the same factors as the deployment risk score plus missing tests
 
 **V3 team feature assignments:**
 | Member | Feature |
@@ -991,6 +994,7 @@ The integration lead owns the `dev` branch health, reviews all PRs for their ver
 - [ ] Environment drift panel shows added/removed secret keys
 - [ ] Rollback impact preview renders before confirmation step
 - [ ] PR governance check posts comment to GitHub PR
+- [ ] A pull request that breaks a rule gets a warning with a recommendation, and a risk score
 
 ### V4 — Ship at Scale
 - [ ] One-command install (`docker compose up -d`) works on a fresh VM

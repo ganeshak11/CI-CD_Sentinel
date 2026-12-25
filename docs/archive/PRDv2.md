@@ -1,3 +1,5 @@
+> **Archived on 25/12/2026. Do not build from this document.** The product follows [PRD.md](../PRD.md). The pull request features described here (rule engine, feedback, risk score) are now part of its V3.
+
 PRODUCT REQUIREMENTS DOCUMENT (PRD)
 Product Name
 CI-CD_Sentinel
